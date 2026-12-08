@@ -1494,12 +1494,32 @@ function cardHTML(d,o={}){
 }
 
 /* ===================== PLATAFORMA ===================== */
+/* Partida online fuera de Claude: Firebase (Firestore + acceso anónimo). Pega aquí la configuración de tu proyecto. */
+const FIREBASE_CONFIG = {apiKey:"AIzaSyDPk1YxD_vB_MuVh5qX8cmwnW_lOjTbNLM",authDomain:"mesa-commander-c0fc1.firebaseapp.com",projectId:"mesa-commander-c0fc1",storageBucket:"mesa-commander-c0fc1.firebasestorage.app",messagingSenderId:"326691678536",appId:"1:326691678536:web:fdaba6b9538a4e16696b7d"}; /*FIREBASE_CONFIG*/
+function loadScript(src){ return new Promise((res,rej)=>{ const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = ()=>rej(new Error('No se pudo cargar '+src)); document.head.appendChild(s); }); }
+async function initFirebase(){
+  const B = 'https://www.gstatic.com/firebasejs/10.12.2/';
+  await loadScript(B+'firebase-app-compat.js');
+  await Promise.all([loadScript(B+'firebase-auth-compat.js'), loadScript(B+'firebase-firestore-compat.js')]);
+  firebase.initializeApp(FIREBASE_CONFIG);
+  const fs = firebase.firestore();
+  try{ fs.settings({ignoreUndefinedProperties:true, merge:true}); }catch(e){}
+  const cred = await Promise.race([firebase.auth().signInAnonymously(), sleep(15000).then(()=>{ throw new Error('Sin respuesta de Firebase'); })]);
+  const uid = cred.user.uid;
+  /* misma forma que la base de datos de Claude: doc(ruta) / collection(ruta) */
+  const wrap = ref => { ref.acquire = async()=>({acquired:true}); return ref; };
+  Cap.db = { doc:p=>wrap(fs.doc(p)), collection:p=>fs.collection(p) };
+  Cap.user = { id:async()=>uid, me:async()=>({name:''}) };
+  Cap.fb = true;
+}
 const Cap = {db:null,user:null,sample:null,room:null,uid:null,ready:false};
 async function initCaps(){
   const use = n => (window.claude && window.claude.use) ? window.claude.use(n).catch(()=>null) : Promise.resolve(null);
   const [db,user,sample,room] = await Promise.all(['db','user','sample','room'].map(use));
   Object.assign(Cap,{db,user,sample,room});
+  if(!db && FIREBASE_CONFIG){ try{ await initFirebase(); }catch(e){ Cap.db = null; Cap.user = null; Cap.fbErr = e.message || String(e); } }
   if(user){ try{ Cap.uid = await user.id(); }catch(e){} }
+  else if(Cap.user){ try{ Cap.uid = await Cap.user.id(); }catch(e){} }
   if(!Cap.uid){ Cap.uid = LS.get('uid',null) || ('local-'+rid(12)); LS.set('uid',Cap.uid); Cap.localId = true; }
   if(user && !App.prof.name){ try{ const me = await user.me(); if(me && me.name) App.prof.name = me.name.split(' ')[0]; }catch(e){} }
   Cap.ready = true;
@@ -1803,7 +1823,7 @@ function viewHome(){
     <button class="tile" data-go="looks"><b>Tapete y trasera</b><span class="mute">Personaliza tu mesa y tus fundas.</span></button>
     <button class="tile" id="soloBtn"><b>Partida en este dispositivo</b><span class="mute">De 1 a 4 jugadores en la misma pantalla, para probar mazos y el programa.</span></button>
   </div>
-  ${online()?'':`<p class="banner" style="margin-top:16px">Versión app: crea mazos y juega con varios jugadores en este dispositivo. La partida online con amigos sigue en la versión de Claude.${(/iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone) ? '<br><b>Para instalarla en el iPhone:</b> en Safari, pulsa Compartir (el cuadrado con la flecha) → «Añadir a pantalla de inicio».' : ''}</p>`}`;
+  ${online()?'':`<p class="banner" style="margin-top:16px">${Cap.fbErr?`<b>Sin conexión para jugar online</b> (${h(Cap.fbErr)}). `:''}Versión app: crea mazos y juega con varios jugadores en este dispositivo. La partida online con amigos sigue en la versión de Claude.${(/iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone) ? '<br><b>Para instalarla en el iPhone:</b> en Safari, pulsa Compartir (el cuadrado con la flecha) → «Añadir a pantalla de inicio».' : ''}</p>`}`;
 }
 document.addEventListener('click',async e=>{
   const t = e.target.closest('button'); if(!t) return;
@@ -2024,7 +2044,7 @@ function viewLobby(){
   const online = new Set(Net.peers);
   return `<div class="grid2"><div class="panel">
    <p class="mute small">Código de la mesa</p><div class="code">${h(code)}</div>
-   <p class="small mute">Pásales este código a tus amigos (y compárteles esta página como «Colaborador» para que puedan jugar).</p>
+   <p class="small mute">${Cap.fb?'Pásales este código a tus amigos: lo escriben en «Unirse» desde su app.':'Pásales este código a tus amigos (y compárteles esta página como «Colaborador» para que puedan jugar).'}</p>
    <div class="seats">${seats.map(({i,s})=>`<div class="seat"><span class="dot ${s&&online.has(s.uid)?'on':''}"></span><b class="grow">${s?h(s.name):'<span class="mute">Asiento libre</span>'}${s&&s.uid===L.host?' <span class="chip">anfitrión</span>':''}${i===me?' <span class="chip on">tú</span>':''}</b><span class="small">${Net.decks[i]?'<span class="ok">✓ '+h(Net.decks[i].name)+'</span>':s?'<span class="mute">sin mazo</span>':''}</span></div>`).join('')}</div>
    ${me==null ? (seats.some(x=>!x.s)?`<button class="btn pri" id="takeSeat" style="margin-top:12px">Sentarme</button>`:'<p class="bad">La mesa está llena.</p>') : ''}
   </div><div class="panel">
@@ -2065,6 +2085,7 @@ const Net = {
       if(!s.exists){ if(!s.metadata.fromCache){ this.err = `La mesa ${code} no existe.`; this.lobby = null; render(); } return; }
       this.lobby = s.data(); this.err = null;
       const seats = this.lobby.seats||{}; this.seat = null;
+      if(!Cap.room) this.peers = Object.values(seats).filter(Boolean).map(x=>x.uid);
       for(const k in seats) if(seats[k] && seats[k].uid===Cap.uid) this.seat = +k;
       if(this.room && this.seat!=null) this.room.presence({seat:this.seat}).catch(()=>{});
       this.ingest(); this.refreshView();
