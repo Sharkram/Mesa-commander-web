@@ -1503,7 +1503,7 @@ async function initFirebase(){
   await Promise.all([loadScript(B+'firebase-auth-compat.js'), loadScript(B+'firebase-firestore-compat.js')]);
   firebase.initializeApp(FIREBASE_CONFIG);
   const fs = firebase.firestore();
-  try{ fs.settings({ignoreUndefinedProperties:true, merge:true}); }catch(e){}
+  try{ fs.settings({ignoreUndefinedProperties:true, experimentalForceLongPolling:true, merge:true}); }catch(e){}
   const cred = await Promise.race([firebase.auth().signInAnonymously(), sleep(15000).then(()=>{ throw new Error('Sin respuesta de Firebase'); })]);
   const uid = cred.user.uid;
   /* misma forma que la base de datos de Claude: doc(ruta) / collection(ruta) */
