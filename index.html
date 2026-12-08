@@ -1451,7 +1451,7 @@ const rid = (n=10) => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; let s = ''
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
 const keyOf = n => (String(n||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').split(' // ')[0].replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,150)) || 'x';
 const LS = { get(k,d){ try{ const v = localStorage.getItem('mtgc.'+k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem('mtgc.'+k, JSON.stringify(v)); }catch(e){} } };
-function toast(msg,kind){ const t = document.createElement('div'); t.className = 'toast '+(kind||''); t.textContent = msg; document.body.appendChild(t); setTimeout(()=>t.remove(), kind==='err'?3800:2600); }
+function toast(msg,kind){ const t = document.createElement('div'); t.className = 'toast '+(kind||''); t.textContent = msg; document.body.appendChild(t); setTimeout(()=>t.remove(), kind==='err'?(msg.length>90?9000:3800):2600); }
 function pips(cost){ return h(cost||'').replace(/\{([^}]+)\}/g,(m,t)=>{ const c = t.length===1 && 'WUBRGC'.includes(t) ? t : ''; return `<span class="pip ${c}">${h(t.replace('/',''))}</span>`; }); }
 function frameColor(d){
   if(!d) return 'var(--Cl)';
@@ -2072,8 +2072,21 @@ const Net = {
   close(){ for(const u of this.unsubs) try{ u(); }catch(e){} if(this.room) this.room.leave().catch(()=>{}); this.reset(); Game.reset(); },
   async createGame(){
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; let code = ''; for(const x of crypto.getRandomValues(new Uint8Array(5))) code += A[x%A.length];
-    try{ await Cap.db.doc('games/'+code).set({code,host:Cap.uid,created:Date.now(),status:'lobby',seats:{'0':{uid:Cap.uid,name:App.prof.name}}}); return code; }
-    catch(e){ toast('No se pudo crear la mesa ('+(e.code||'error')+')','err'); return null; }
+    toast('Creando la mesa…');
+    try{
+      await Promise.race([
+        Cap.db.doc('games/'+code).set({code,host:Cap.uid,created:Date.now(),status:'lobby',seats:{'0':{uid:Cap.uid,name:App.prof.name}}}),
+        sleep(12000).then(()=>{ throw {code:'sin-respuesta'}; })
+      ]);
+      return code;
+    }
+    catch(e){
+      const c = e.code||e.message||'error';
+      const why = /permission/.test(c) ? 'Firebase rechaza la escritura: revisa las Reglas de Firestore y que el acceso Anónimo esté habilitado.'
+        : c==='sin-respuesta' || /unavailable|not-found/.test(c) ? 'La base de datos no responde: revisa que hayas creado Firestore Database en Firebase.'
+        : '';
+      toast('No se pudo crear la mesa ('+c+'). '+why,'err'); return null;
+    }
   },
   open(code){
     if(this.code===code) return; this.close(); this.code = code;
