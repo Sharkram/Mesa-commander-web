@@ -2142,12 +2142,17 @@ function bracketOf(dk){
   const edge = !manual && [7.5,6].some(x=>Math.abs(turn-x)<=0.2) && sb>=floor && b<5;
   return {b, name:BRK_NAMES[b], gcs, fast, mld, extra, combos, why, floor, speed:sp, turn, manual, sb, edge};
 }
+function deckBrk(dk){ const r = bracketOf(dk); return dk.brk>=1&&dk.brk<=5 ? {b:+dk.brk, decl:true, auto:r.b} : {b:r.b, decl:false, auto:r.b}; }
 function bracketHTML(dk){
   const r = bracketOf(dk);
   const tt = String(r.turn).replace('.',',');
   const byCat = {}; for(const g of r.gcs) (byCat[g.cat] = byCat[g.cat]||[]).push(g.name);
   const lo = b=>({1:'10 o más',2:'7,5 a 10',3:'6 a 7,5',4:'menos de 6'})[b];
-  return `<div class="panel" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">Bracket estimado: ${r.b} · ${h(r.name)}</h3></div>
+  const D = deckBrk(dk);
+  const decl = `<div class="panel" style="margin-bottom:10px"><div class="row" style="gap:8px;align-items:center"><label class="grow" for="brkSel"><b>Bracket del mazo</b></label><select id="brkSel">${[0,1,2,3,4,5].map(v=>`<option value="${v}" ${(+dk.brk||0)===v?'selected':''}>${v?v+' · '+BRK_NAMES[v]:'Automático (B'+r.b+')'}</option>`).join('')}</select></div>
+    <p class="small mute" style="margin:6px 0">${D.decl?`Has puesto Bracket ${D.b}. Es el que verán tus amigos en la mesa.${D.b!==r.b?` El cálculo de la app sale B${r.b}.`:''}`:'Elige tú el bracket (por ejemplo, el que te da CommanderBracket) o déjalo en automático.'}</p>
+    <div class="row" style="gap:8px;align-items:center"><input id="brkUrl" placeholder="Enlace de CommanderBracket u otra web (opcional)" value="${h(dk.brkUrl||'')}" style="flex:1">${/^https?:\/\//i.test(dk.brkUrl||'')?`<a class="btn sm" href="${h(dk.brkUrl)}" target="_blank" rel="noopener">Abrir</a>`:''}</div></div>`;
+  return decl + `<div class="panel" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">Bracket estimado: ${r.b} · ${h(r.name)}</h3></div>
     ${r.edge?`<p class="small" style="margin:6px 0;padding:6px 8px;border:1px solid #b8860b;border-radius:8px">En el límite: el turno ${tt} está muy cerca del cambio de bracket. Habladlo en la mesa.</p>`:''}
     <p class="small mute" style="margin:6px 0">${r.why.length?'Por: '+h(r.why.join(', '))+'.':'Sin Game Changers, combos de dos cartas, turnos extra encadenados ni destrucción masiva de tierras, y velocidad de partida larga.'}</p>
     <ul class="small" style="margin:6px 0;padding-left:18px">
@@ -2345,7 +2350,7 @@ function viewDecks(){
   const dbInfo = CardDB.n ? `${CardDB.n.toLocaleString('es-ES')} cartas ${CardDB.date?'cargadas desde tu archivo · '+new Date(CardDB.date).toLocaleDateString('es-ES'):'incluidas en la app'}. Los datos de tus mazos salen de aquí; solo se pregunta a Claude por las que no estén (por ejemplo, nombres en español).` : 'Sin cargar. Carga el archivo <b>cartas_mesa.json</b> que genera el script para tener todas las cartas sin depender de Claude.';
   return `<div class="row" style="margin-bottom:14px"><h2 class="grow" style="margin:0">Mis mazos</h2><button class="btn pri" id="newDeck">+ Nuevo mazo</button></div>
   <div class="panel" style="margin-bottom:14px"><div class="row"><div class="grow"><h3 style="margin:0 0 4px">Base de cartas</h3><span class="small mute">${dbInfo}</span></div><label class="btn sm" style="display:inline-flex;margin:0;font-size:14px;color:inherit">${CardDB.n?'Actualizar':'Cargar archivo'}<input type="file" id="dbFile" accept=".json,application/json" hidden></label>${CardDB.n?'<button class="btn sm" id="dbClear">Quitar</button>':''}</div>${dbBusy?`<p class="small warn">${h(dbBusy)}</p>`:''}</div>
-  ${App.decks.length ? `<div class="menu">${App.decks.map(d=>{ const v = validate(d); const ci = deckCI(d); return `<button class="tile" data-go="deck" data-arg="${h(d.id)}"><b>${h(d.name)}</b><span>${d.cmds.map(h).join(' + ')||'<span class="mute">Sin comandante</span>'}</span><span class="small">${ci.map(c=>`<span class="pip ${c}">${c}</span>`).join('')} · ${deckCount(d)}/100 · ${v.ok?'<span class="ok">✓ válido</span>':`<span class="bad">${v.err.length} problema(s)</span>`} · <span class="chip" title="Bracket estimado">B${bracketOf(d).b}</span></span></button>`; }).join('')}</div>` : `<div class="panel"><p>Aún no tienes mazos. Crea uno nuevo y pega tu lista (formato «1 Sol Ring», con una sección «Commander»), o añade cartas una a una.</p></div>`}
+  ${App.decks.length ? `<div class="menu">${App.decks.map(d=>{ const v = validate(d); const ci = deckCI(d); return `<button class="tile" data-go="deck" data-arg="${h(d.id)}"><b>${h(d.name)}</b><span>${d.cmds.map(h).join(' + ')||'<span class="mute">Sin comandante</span>'}</span><span class="small">${ci.map(c=>`<span class="pip ${c}">${c}</span>`).join('')} · ${deckCount(d)}/100 · ${v.ok?'<span class="ok">✓ válido</span>':`<span class="bad">${v.err.length} problema(s)</span>`} · ${(()=>{const D=deckBrk(d);return `<span class="chip" title="${D.decl?'Bracket puesto por ti':'Bracket estimado'}">B${D.b}${D.decl?'':'?'}</span>`;})()}</span></button>`; }).join('')}</div>` : `<div class="panel"><p>Aún no tienes mazos. Crea uno nuevo y pega tu lista (formato «1 Sol Ring», con una sección «Commander»), o añade cartas una a una.</p></div>`}
   <h3 style="margin:22px 0 4px">Mazos preconstruidos</h3><p class="small mute" style="margin:0 0 10px">Los cinco de Foundations Commander (2026) ya están en tu lista de mazos. Si borras alguno, puedes volver a añadirlo desde aquí.</p>
   <div class="menu">${PRECONS.map((d,i)=>{ const has = App.decks.some(x=>x.precon===d.name); return `<div class="tile"><b>${h(d.name)}</b><span>${h(d.cmd)} <span class="pip ${d.ci}">${d.ci}</span></span><span class="small mute">100 cartas</span><button class="btn sm ${has?'':'pri'}" data-precon="${i}" style="align-self:flex-start;margin-top:6px">${has?'Añadir otra copia':'Volver a añadir'}</button></div>`; }).join('')}</div>`;
 }
@@ -2410,6 +2415,8 @@ function viewDeck(){
 }
 function afterDeck(){
   const dk = App.deck; if(!dk) return;
+  $('#brkSel')?.addEventListener('change',e=>{ dk.brk = +e.target.value||0; persistDeck(dk); render(); });
+  $('#brkUrl')?.addEventListener('change',e=>{ const v = e.target.value.trim(); dk.brkUrl = /^https?:\/\//i.test(v) ? v.slice(0,300) : ''; persistDeck(dk); render(); });
   $('#winTurn')?.addEventListener('change',e=>{ const v = parseFloat(String(e.target.value).replace(',','.')); dk.winTurn = v>0 ? Math.round(v*10)/10 : 0; persistDeck(dk); render(); });
   $('#dkName')?.addEventListener('change',e=>{ dk.name = e.target.value.trim()||'Mazo'; persistDeck(dk); });
   $('#addName')?.addEventListener('input',e=>{ if(!CardDB.n) return; $('#cardNames').innerHTML = CardDB.search(e.target.value.trim()).map(n=>`<option value="${h(n)}">`).join(''); });
@@ -2527,7 +2534,7 @@ function viewLobby(){
   return `<div class="grid2"><div class="panel">
    <p class="mute small">Código de la mesa</p><div class="code">${h(code)}</div>
    <p class="small mute">${Cap.fb?'Pásales este código a tus amigos: lo escriben en «Unirse» desde su app.':'Pásales este código a tus amigos (y compárteles esta página como «Colaborador» para que puedan jugar).'}</p>
-   <div class="seats">${seats.map(({i,s})=>`<div class="seat"><span class="dot ${s&&online.has(s.uid)?'on':''}"></span><b class="grow">${s?h(s.name):'<span class="mute">Asiento libre</span>'}${s&&s.uid===L.host?' <span class="chip">anfitrión</span>':''}${i===me?' <span class="chip on">tú</span>':''}</b><span class="small">${Net.decks[i]?'<span class="ok">✓ '+h(Net.decks[i].name)+'</span>':s?'<span class="mute">sin mazo</span>':''}</span></div>`).join('')}</div>
+   <div class="seats">${seats.map(({i,s})=>`<div class="seat"><span class="dot ${s&&online.has(s.uid)?'on':''}"></span><b class="grow">${s?h(s.name):'<span class="mute">Asiento libre</span>'}${s&&s.uid===L.host?' <span class="chip">anfitrión</span>':''}${i===me?' <span class="chip on">tú</span>':''}</b><span class="small">${Net.decks[i]?'<span class="ok">✓ '+h(Net.decks[i].name)+'</span>'+(Net.decks[i].brk?' <span class="chip">B'+Net.decks[i].brk+'</span>':''):s?'<span class="mute">sin mazo</span>':''}</span></div>`).join('')}</div>
    ${me==null ? (seats.some(x=>!x.s)?`<button class="btn pri" id="takeSeat" style="margin-top:12px">Sentarme</button>`:'<p class="bad">La mesa está llena.</p>') : ''}
   </div><div class="panel">
    ${me!=null?`<h3>Tu mazo</h3>
@@ -2585,7 +2592,7 @@ const Net = {
       if(this.room && this.seat!=null) this.room.presence({seat:this.seat}).catch(()=>{});
       this.ingest(); this.refreshView();
     },e=>{ this.err = 'Error de conexión: '+e.code; render(); }));
-    this.unsubs.push(db.collection(base+'/decks').onSnapshot(s=>{ this.decks = {}; for(const d of s.docs){ const x = d.data(); if(x && x.deck) this.decks[+d.id] = Object.assign(x.deck,{id:x.id,name:x.name}); } this.ingest(); this.refreshView(); },()=>{}));
+    this.unsubs.push(db.collection(base+'/decks').onSnapshot(s=>{ this.decks = {}; for(const d of s.docs){ const x = d.data(); if(x && x.deck) this.decks[+d.id] = Object.assign(x.deck,{id:x.id,name:x.name,brk:x.brk||0}); } this.ingest(); this.refreshView(); },()=>{}));
     this.unsubs.push(db.collection(base+'/looks').onSnapshot(s=>{ this.looks = {}; for(const d of s.docs) this.looks[+d.id] = d.data(); if(App.view==='game') Game.render(); },()=>{}));
     const lt = setTimeout(()=>{ if(!this.myReady){ this.myReady = true; toast('La conexión va lenta: tus acciones se guardarán en cuanto responda','err'); } },12000);
     this.unsubs.push(db.collection(base+'/logs').onSnapshot(s=>{
@@ -2642,7 +2649,7 @@ const Net = {
     if(!validate(dk).ok) return toast('Ese mazo no es válido','err');
     const deck = packDeck(dk);
     try{
-      await Cap.db.doc(`games/${this.code}/decks/${this.seat}`).set({deck,id:dk.id,name:dk.name});
+      await Cap.db.doc(`games/${this.code}/decks/${this.seat}`).set({deck,id:dk.id,name:dk.name,brk:deckBrk(dk).b});
       await Cap.db.doc(`games/${this.code}/looks/${this.seat}`).set({mat:App.prof.mat,sleeve:App.prof.sleeve});
       toast('Mazo listo');
     }catch(e){ toast('No se pudo guardar el mazo en la mesa ('+e.code+')','err'); }
