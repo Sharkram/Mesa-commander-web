@@ -2523,6 +2523,20 @@ document.addEventListener('change',async e=>{
 });
 
 /* ===================== SALA (lobby) ===================== */
+function tableBrk(L, decks, skipSeat){
+  const rule = L && L.brkRule ? String(L.brkRule) : 'auto';
+  if(rule==='mix') return {rule, b:0, txt:'Se pueden mezclar brackets'};
+  if(/^[1-5]$/.test(rule)) return {rule, b:+rule, txt:`Mesa de Bracket ${rule} · ${BRK_NAMES[+rule]}`};
+  const seats = Object.keys(decks||{}).map(Number).filter(s=>s!==skipSeat && decks[s] && decks[s].brk).sort((a,b)=>a-b);
+  const b = seats.length ? decks[seats[0]].brk : 0;
+  return {rule, b, txt: b ? `Mesa de Bracket ${b} · ${BRK_NAMES[b]} (lo marca el mazo del primer asiento)` : 'El bracket lo marca el primer mazo que se elija'};
+}
+function brkClash(L, decks){
+  const T = tableBrk(L, decks); if(T.rule==='mix') return [];
+  const out = [];
+  for(const s in decks){ const d = decks[s]; if(!d || !d.brk) continue; if(T.b && d.brk!==T.b) out.push(+s); }
+  return out;
+}
 function viewLobby(){
   const code = App.arg; if(Net.code!==code) { Net.open(code); return `<div class="load">Conectando con la mesa ${h(code)}…</div>`; }
   const L = Net.lobby; if(!L) return `<div class="load">${Net.err?h(Net.err):'Cargando la mesa…'}</div>`;
@@ -2531,16 +2545,21 @@ function viewLobby(){
   const myDeck = Net.decks[me];
   const okDecks = App.decks.filter(d=>validate(d).ok);
   const online = new Set(Net.peers);
+  const T = tableBrk(L, Net.decks); const clash = new Set(brkClash(L, Net.decks));
+  const Tme = tableBrk(L, Net.decks, me);
   return `<div class="grid2"><div class="panel">
    <p class="mute small">Código de la mesa</p><div class="code">${h(code)}</div>
    <p class="small mute">${Cap.fb?'Pásales este código a tus amigos: lo escriben en «Unirse» desde su app.':'Pásales este código a tus amigos (y compárteles esta página como «Colaborador» para que puedan jugar).'}</p>
-   <div class="seats">${seats.map(({i,s})=>`<div class="seat"><span class="dot ${s&&online.has(s.uid)?'on':''}"></span><b class="grow">${s?h(s.name):'<span class="mute">Asiento libre</span>'}${s&&s.uid===L.host?' <span class="chip">anfitrión</span>':''}${i===me?' <span class="chip on">tú</span>':''}</b><span class="small">${Net.decks[i]?'<span class="ok">✓ '+h(Net.decks[i].name)+'</span>'+(Net.decks[i].brk?' <span class="chip">B'+Net.decks[i].brk+'</span>':''):s?'<span class="mute">sin mazo</span>':''}</span></div>`).join('')}</div>
+   <div class="seats">${seats.map(({i,s})=>`<div class="seat"><span class="dot ${s&&online.has(s.uid)?'on':''}"></span><b class="grow">${s?h(s.name):'<span class="mute">Asiento libre</span>'}${s&&s.uid===L.host?' <span class="chip">anfitrión</span>':''}${i===me?' <span class="chip on">tú</span>':''}</b><span class="small">${Net.decks[i]?(clash.has(i)?'<span class="bad">✗ ':'<span class="ok">✓ ')+h(Net.decks[i].name)+'</span>'+(Net.decks[i].brk?' <span class="chip">B'+Net.decks[i].brk+'</span>':''):s?'<span class="mute">sin mazo</span>':''}</span></div>`).join('')}</div>
+   <div style="margin-top:12px"><p class="small" style="margin:0 0 6px"><b>Bracket:</b> ${h(T.txt)}</p>
+    ${isHost?`<select id="brkRule"><option value="auto" ${T.rule==='auto'?'selected':''}>Todos del mismo bracket (el del primer asiento con mazo)</option>${[1,2,3,4,5].map(v=>`<option value="${v}" ${T.rule===String(v)?'selected':''}>Solo Bracket ${v} · ${BRK_NAMES[v]}</option>`).join('')}<option value="mix" ${T.rule==='mix'?'selected':''}>Permitir mezclar brackets</option></select>`:''}
+    ${clash.size?`<p class="bad small" style="margin:6px 0 0">Hay mazos de otro bracket (marcados con ✗). Tienen que cambiar de mazo${isHost?' o permite mezclar brackets':''}.</p>`:''}</div>
    ${me==null ? (seats.some(x=>!x.s)?`<button class="btn pri" id="takeSeat" style="margin-top:12px">Sentarme</button>`:'<p class="bad">La mesa está llena.</p>') : ''}
   </div><div class="panel">
    ${me!=null?`<h3>Tu mazo</h3>
-    ${okDecks.length?`<select id="pickDeck"><option value="">— elegir —</option>${okDecks.map(d=>`<option value="${h(d.id)}" ${myDeck&&myDeck.id===d.id?'selected':''}>${h(d.name)}</option>`).join('')}</select>`:`<p>No tienes mazos válidos. <button class="btn sm" data-go="decks">Ir a mis mazos</button></p>`}
+    ${okDecks.length?`<select id="pickDeck"><option value="">— elegir —</option>${okDecks.map(d=>{ const b = deckBrk(d).b; const no = Tme.rule!=='mix' && Tme.b && b!==Tme.b; return `<option value="${h(d.id)}" ${myDeck&&myDeck.id===d.id?'selected':''} ${no?'disabled':''}>${h(d.name)} · B${b}${no?' (no permitido)':''}</option>`; }).join('')}</select>`:`<p>No tienes mazos válidos. <button class="btn sm" data-go="decks">Ir a mis mazos</button></p>`}
     <p class="small mute">Tu tapete y tus fundas se comparten al elegir mazo.</p>
-    ${isHost?`<button class="btn pri" id="startGame" style="margin-top:12px" ${Object.keys(Net.decks).length?'':'disabled'}>Empezar partida (${Object.keys(Net.decks).length} jugador/es)</button>`:'<p class="mute">Esperando a que el anfitrión empiece…</p>'}
+    ${isHost?`<button class="btn pri" id="startGame" style="margin-top:12px" ${Object.keys(Net.decks).length&&!clash.size?'':'disabled'}>Empezar partida (${Object.keys(Net.decks).length} jugador/es)</button>`:'<p class="mute">Esperando a que el anfitrión empiece…</p>'}
     <button class="btn sm" id="leaveSeat" style="margin-top:12px">Dejar el asiento</button>`:''}
   </div></div>`;
 }
@@ -2551,7 +2570,7 @@ document.addEventListener('click',async e=>{
   if(t.id==='startGame') Net.start();
   if(t.id==='leaveSeat') Net.leaveSeat();
 });
-document.addEventListener('change',e=>{ if(App.view==='lobby' && e.target.id==='pickDeck' && e.target.value) Net.setDeck(App.decks.find(d=>d.id===e.target.value)); });
+document.addEventListener('change',e=>{ if(App.view==='lobby' && e.target.id==='pickDeck' && e.target.value) Net.setDeck(App.decks.find(d=>d.id===e.target.value)); if(App.view==='lobby' && e.target.id==='brkRule') Net.setBrkRule(e.target.value); });
 
 /* ===================== RED / SINCRONIZACIÓN ===================== */
 const CHUNK = 400;
@@ -2647,6 +2666,8 @@ const Net = {
   async setDeck(dk){
     if(!dk || this.seat==null) return;
     if(!validate(dk).ok) return toast('Ese mazo no es válido','err');
+    const T = tableBrk(this.lobby, this.decks, this.seat), b = deckBrk(dk).b;
+    if(T.rule!=='mix' && T.b && b!==T.b){ toast(`Esta mesa es de Bracket ${T.b} y tu mazo es B${b}. El anfitrión tiene que permitir mezclar brackets.`,'err'); render(); return; }
     const deck = packDeck(dk);
     try{
       await Cap.db.doc(`games/${this.code}/decks/${this.seat}`).set({deck,id:dk.id,name:dk.name,brk:deckBrk(dk).b});
@@ -2654,9 +2675,14 @@ const Net = {
       toast('Mazo listo');
     }catch(e){ toast('No se pudo guardar el mazo en la mesa ('+e.code+')','err'); }
   },
+  async setBrkRule(v){
+    if(!this.lobby || this.lobby.host!==Cap.uid) return;
+    try{ await Cap.db.doc('games/'+this.code).update({brkRule:String(v)}); }catch(e){ toast('No se pudo cambiar el bracket de la mesa','err'); }
+  },
   async start(){
     const seats = Object.keys(this.decks).map(Number).filter(s=>this.lobby.seats && this.lobby.seats[s]).sort();
     if(!seats.length) return;
+    if(brkClash(this.lobby, this.decks).length){ toast('Hay mazos de otro bracket. Que cambien de mazo o permite mezclar brackets.','err'); return; }
     this.send({k:'start',seed:rid(16),seats},true);
     try{ await Cap.db.doc('games/'+this.code).update({status:'playing'}); }catch(e){}
   },
