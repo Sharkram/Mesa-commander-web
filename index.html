@@ -2096,36 +2096,69 @@ const BRK = {"gc":{"Disrupción":["Aura Shards","Braids, Cabal Minion","Cyclonic
 const BRK_NAMES = {1:'Exhibition',2:'Battlecruiser',3:'Clash',4:'High-Power',5:'Unlimited'};
 const BRK_GC = (()=>{ const m = {}; for(const c in BRK.gc) for(const n of BRK.gc[c]) m[keyOf(n)] = {name:n, cat:c}; return m; })();
 const BRK_MLD = new Set(BRK.mld.map(keyOf));
+function speedOf(dk, gcN, comboN){
+  let n=0,cmc=0,ramp=0,draw=0,tutor=0,win=0,cheap=0; const seen=new Set();
+  for(const c of dk.cards){ const d=getDef(c.name); if(!d) continue; const k=keyOf(d.name); if(seen.has(k)) continue; seen.add(k);
+    const t=((d.text||'')+' '+((d.back&&d.back.text)||'')).toLowerCase(), ty=(d.type||'').toLowerCase();
+    if(/\bland\b/.test(ty) && !/creature/.test(ty)) continue;
+    const m=+d.cmc||0; n++; cmc+=m;
+    if(m<=3 && (/add \{|add one mana|add (two|three)|mana of any/.test(t) || /search your library for (up to \w+ )?(a |two )?(basic )?(land|forest|plains|island|swamp|mountain)/.test(t))) ramp++;
+    if(/draws? (two|three|four|x|seven|that many|cards)|draw a card for each|draws? an additional/.test(t)) draw++;
+    if(/search your library for (a|an|up to one) (?!basic|land|forest|plains|island|swamp|mountain)/.test(t)) tutor++;
+    if(/wins? the game/.test(t)) win++;
+    if(m<=2 && /creature/.test(ty)) cheap++;
+  }
+  const avg = n? cmc/n : 3.3;
+  let est = 9.4 - .04*ramp - .08*draw - .12*cheap - .1*tutor - .35*win + .2*(avg-3.3);
+  est = Math.round(Math.max(4,Math.min(12,est))*10)/10;
+  return {est, ramp, draw, tutor, win, cheap, avg:Math.round(avg*100)/100};
+}
+function bandOf(t){ return t>=10?1 : t>=7.5?2 : t>=6?3 : 4; }   // Bracket 5 no tiene turnos: solo por contenido
 function bracketOf(dk){
   const names = new Set(); for(const c of dk.cards){ const d = getDef(c.name); names.add(keyOf(d ? d.name : c.name)); }
   const gcs = [...names].filter(k=>BRK_GC[k]).map(k=>BRK_GC[k]);
   const fast = gcs.filter(g=>g.cat==='Maná rápido permanente');
   const mld = dk.cards.filter(c=>BRK_MLD.has(keyOf(c.name))).map(c=>c.name);
-  const extra = dk.cards.filter(c=>{ const d = getDef(c.name); return d && /\bextra turn\b/i.test((d.text||'')+' '+((d.back&&d.back.text)||'')); }).map(c=>c.name);
+  const extra = dk.cards.filter(c=>{ const d = getDef(c.name); if(!d) return false; const t=((d.text||'')+' '+((d.back&&d.back.text)||'')).replace(/\([^)]*\)/g,''); return /\bextra turn\b/i.test(t) && !/opponent takes an extra turn|gift an extra turn/i.test(t); }).map(c=>c.name);
   const combos = BRK.combos.filter(([a,b])=>names.has(keyOf(a)) && names.has(keyOf(b)));
   const why = [];
-  let b = 2;
-  if(gcs.length){ b = 3; why.push(`${gcs.length} Game Changer(s)`); }
-  if(gcs.length>3){ b = 4; }
-  if(fast.length){ b = Math.max(b,4); why.push(`${fast.length} de maná rápido`); }
-  if(extra.length>1){ b = Math.max(b,4); why.push(`${extra.length} cartas de turno extra`); }
-  if(combos.length){ b = Math.max(b,4); why.push(`${combos.length} combo(s) de dos cartas`); }
-  if(gcs.length>6 || fast.length>3){ b = 5; }
-  if(mld.length){ b = 5; why.push('destrucción masiva de tierras'); }
-  return {b, name:BRK_NAMES[b], gcs, fast, mld, extra, combos, why};
+  let f = 2;
+  if(gcs.length){ f = 3; why.push(`${gcs.length} Game Changer(s)`); }
+  if(gcs.length>3){ f = 4; }
+  if(fast.length){ f = Math.max(f,4); why.push(`${fast.length} de maná rápido`); }
+  if(extra.length>1){ f = Math.max(f,4); why.push(`${extra.length} cartas de turno extra`); }
+  if(combos.length){ f = Math.max(f,4); why.push(`${combos.length} combo(s) de dos cartas`); }
+  if(gcs.length>6 || fast.length>3){ f = 5; }
+  if(mld.length){ f = 5; why.push('destrucción masiva de tierras'); }
+  const sp = speedOf(dk, gcs.length, combos.length);
+  const manual = dk.winTurn>0 ? +dk.winTurn : 0;
+  const turn = manual || sp.est;
+  let sb = bandOf(turn);
+  const floor = f;
+  if(sb===1 && f===2 && !manual) sb = 2;   // Bracket 1 solo si lo dices tú: depende de la intención
+  const b = Math.max(floor, sb);
+  if(sb>floor) why.push(`gana hacia el turno ${String(turn).replace('.',',')}`);
+  const edge = !manual && [7.5,6].some(x=>Math.abs(turn-x)<=0.2) && sb>=floor && b<5;
+  return {b, name:BRK_NAMES[b], gcs, fast, mld, extra, combos, why, floor, speed:sp, turn, manual, sb, edge};
 }
 function bracketHTML(dk){
   const r = bracketOf(dk);
+  const tt = String(r.turn).replace('.',',');
   const byCat = {}; for(const g of r.gcs) (byCat[g.cat] = byCat[g.cat]||[]).push(g.name);
+  const lo = b=>({1:'10 o más',2:'7,5 a 10',3:'6 a 7,5',4:'menos de 6'})[b];
   return `<div class="panel" style="margin-bottom:14px"><div class="row"><h3 class="grow" style="margin:0">Bracket estimado: ${r.b} · ${h(r.name)}</h3></div>
-    <p class="small mute" style="margin:6px 0">${r.b===2?'Sin Game Changers, combos de dos cartas, turnos extra encadenados ni destrucción masiva de tierras. Si el mazo es temático y flojo a propósito, podría ser Bracket 1 (Exhibition).':r.why.length?'Por: '+h(r.why.join(', '))+'.':''}</p>
+    ${r.edge?`<p class="small" style="margin:6px 0;padding:6px 8px;border:1px solid #b8860b;border-radius:8px">En el límite: el turno ${tt} está muy cerca del cambio de bracket. Habladlo en la mesa.</p>`:''}
+    <p class="small mute" style="margin:6px 0">${r.why.length?'Por: '+h(r.why.join(', '))+'.':'Sin Game Changers, combos de dos cartas, turnos extra encadenados ni destrucción masiva de tierras, y velocidad de partida larga.'}</p>
     <ul class="small" style="margin:6px 0;padding-left:18px">
+      <li>Velocidad: gana hacia el <b>turno ${tt}</b> ${r.manual?'(lo has puesto tú)':'(estimado)'} → Bracket ${r.sb} (${lo(r.sb)} turnos).${r.manual?'':`<br><span class="mute">Ramp ${r.speed.ramp} · robo ${r.speed.draw} · tutores ${r.speed.tutor} · criaturas baratas ${r.speed.cheap} · formas alternativas de ganar ${r.speed.win} · coste medio ${String(r.speed.avg).replace('.',',')}</span>`}</li>
+      <li>Por contenido como mínimo: Bracket ${r.floor}</li>
       <li>Game Changers: <b>${r.gcs.length}</b> ${r.b<=3?'(Bracket 3 admite hasta 3, ninguno de maná rápido)':'(Bracket 4 admite hasta 6, como mucho 3 de maná rápido)'}${r.gcs.length?'<br>'+Object.entries(byCat).map(([c,l])=>`<span class="mute">${h(c)}:</span> ${l.map(h).join(', ')}`).join('<br>'):''}</li>
       <li>Combos de dos cartas: ${r.combos.length?r.combos.map(([a,b])=>`${h(a)} + ${h(b)}`).join('; '):'ninguno conocido'}</li>
       <li>Turno extra: ${r.extra.length?r.extra.map(h).join(', '):'ninguna'}${r.extra.length===1?' (una sola está bien hasta Bracket 3)':''}</li>
       <li>Destrucción masiva de tierras: ${r.mld.length?r.mld.map(h).join(', '):'ninguna'}</li>
     </ul>
-    <p class="small mute" style="margin:0">Orientativo, según la lista oficial de Game Changers del 14/12/2026. El bracket también depende de la intención del mazo: coméntalo con tu mesa.</p></div>`;
+    <div class="row" style="gap:8px;align-items:center;margin:6px 0"><label class="small grow" for="winTurn">¿En qué turno suele ganar? (vacío = estimado)</label><input id="winTurn" type="number" step="0.1" min="3" max="15" inputmode="decimal" style="width:80px" value="${r.manual||''}" placeholder="${String(r.speed.est)}"></div>
+    <p class="small mute" style="margin:0">Reglas del 14/12/2026: Bracket 2 ≈ 8 turnos, 3 ≈ 7, 4 ≈ 5. La velocidad es una estimación por las cartas; si en vuestras partidas suele ganar en otro turno, ponlo arriba.</p></div>`;
 }
 const BANNED = ['Ancestral Recall','Balance','Black Lotus','Chaos Orb','Channel','Dockside Extortionist','Emrakul, the Aeons Torn','Erayo, Soratami Ascendant','Falling Star','Fastbond','Flash','Golos, Tireless Pilgrim','Griselbrand','Hullbreacher','Iona, Shield of Emeria','Karakas','Jeweled Lotus','Leovold, Emissary of Trest','Library of Alexandria','Limited Resources','Mana Crypt','Mox Emerald','Mox Jet','Mox Pearl','Mox Ruby','Mox Sapphire','Nadu, Winged Wisdom','Paradox Engine','Primeval Titan','Prophet of Kruphix','Recurring Nightmare','Rofellos, Llanowar Emissary','Shahrazad','Sundering Titan','Sylvan Primordial','Time Vault','Time Walk','Tinker','Tolarian Academy','Trade Secrets','Upheaval',"Yawgmoth's Bargain"].map(keyOf);
 function parseList(txt){
@@ -2376,6 +2409,7 @@ function viewDeck(){
 }
 function afterDeck(){
   const dk = App.deck; if(!dk) return;
+  $('#winTurn')?.addEventListener('change',e=>{ const v = parseFloat(String(e.target.value).replace(',','.')); dk.winTurn = v>0 ? Math.round(v*10)/10 : 0; persistDeck(dk); render(); });
   $('#dkName')?.addEventListener('change',e=>{ dk.name = e.target.value.trim()||'Mazo'; persistDeck(dk); });
   $('#addName')?.addEventListener('input',e=>{ if(!CardDB.n) return; $('#cardNames').innerHTML = CardDB.search(e.target.value.trim()).map(n=>`<option value="${h(n)}">`).join(''); });
   $('#cmdSel')?.addEventListener('change',e=>{ const n = e.target.value; if(!n) return; if(dk.cmds.length>=2){ toast('Ya tienes dos comandantes','err'); render(); return; } dk.cmds.push(n); persistDeck(dk); render(); });
