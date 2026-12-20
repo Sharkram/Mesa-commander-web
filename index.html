@@ -3281,8 +3281,17 @@ const Game = {
          <li><b>Combate:</b> validación de atacantes y bloqueadores (vuela, alcance, amenaza, sombra, miedo, intimidar, «no puede bloquear»), dañar primero/dos veces, arrollar, toque mortal, vínculo vital, infectar, marchitar, planeswalkers, monarca.</li>
          <li><b>Acciones basadas en estado:</b> 0 vidas, 10 venenos, 21 de daño de un comandante, robar sin cartas, daño letal, resistencia 0, lealtad 0, regla de leyendas, auras sin objeto, contadores +1/+1 y −1/−1, fichas fuera del campo, comandante a la zona de mando.</li>
          <li><b>Estáticas:</b> «criaturas que controlas obtienen +N/+N», equipos y auras que dan +N/+N y habilidades.</li>
-         <li><b>Efectos automáticos (⚙):</b> destruir/exiliar/devolver a la mano un objetivo o «todas las…», contrarrestar hechizos, daño a un objetivo o a cada oponente/criatura, robar, ganar o perder vidas, crear fichas (criaturas, Tesoro, Comida, Pista, Sangre), contadores +1/+1 y −1/−1, +N/+N y habilidades hasta final de turno, girar/enderezar, moler, adivinar y buscar tierras básicas. Los objetivos se eligen al lanzar o al disparar.</li>
-         <li><b>Manual (✋):</b> lo que lleva «puedes», «si», modos a elegir u otros efectos; el aviso de resolución te dice qué falta.</li></ul>`);
+         <li><b>Efectos automáticos (⚙):</b> los objetivos se eligen al lanzar o al disparar, y la app te pregunta lo que haya que decidir (modos, «puedes», tipo de criatura, color, qué cartas coger…).
+           <ul>
+             <li><b>Reglas:</b> combate con volar, alcance, arrollar, toque mortal, vínculo vital, dañar primero y dos veces, vigilancia, prisa, amenaza, defensor e infectar; indestructible, antimaleficio, velo y custodia; daño de comandante y veneno.</li>
+             <li><b>Eliminación:</b> destruir, exiliar o devolver a la mano (un objetivo o «todas las…»), contrarrestar, daño a un objetivo, a cada oponente o a todas las criaturas, pelear y morder, robar el control, niebla.</li>
+             <li><b>Cartas y biblioteca:</b> robar, descartar la mano (Windfall), moler y moler hasta tierra, adivinar y vigilar, mirar y reordenar, explorar, descubrir, tutores, buscar tierras básicas, barajar en la biblioteca.</li>
+             <li><b>Cementerio:</b> reanimar, recuperar a la mano, Living Death y regresos en masa.</li>
+             <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
+             <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
+             <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+           </ul></li>
+         <li><b>Manual (✋):</b> lo que tiene condiciones raras, cambia reglas o el motor no entiende; el aviso de resolución te dice qué falta. Para fichas o copias a mano usa «Crear fichas».</li></ul>`);
     }});
   }
 };
