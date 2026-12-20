@@ -2,8 +2,16 @@
 import json, urllib.request
 UA = {'User-Agent':'MesaCommander/1.0', 'Accept':'application/json'}
 def get(u): return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=300).read()
-meta = json.loads(get('https://api.scryfall.com/bulk-data/oracle-cards'))
-cards = json.loads(get(meta['download_uri']))
+lst = json.loads(get('https://api.scryfall.com/bulk-data'))
+print({k:lst[k] for k in lst if k!='data'})
+items = lst.get('data', [])
+meta = next((x for x in items if x.get('type')=='oracle_cards'), None) or next((x for x in items if x.get('type')=='default_cards'), None)
+print('bulk:', meta and {k:meta.get(k) for k in ('type','download_uri','size')})
+raw = get(meta['download_uri'])
+if raw[:2] == b'\x1f\x8b':
+    import gzip; raw = gzip.decompress(raw)
+cards = json.loads(raw)
+seen = set(); cards = [c for c in cards if not (c['name'] in seen or seen.add(c['name']))]
 LAY = {'split','adventure','flip','prepare'}
 faces = {}
 for c in cards:
