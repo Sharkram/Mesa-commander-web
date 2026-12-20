@@ -756,6 +756,12 @@ const E = (() => {
         }
         P.needs.length = n0; return null;
       }
+      { let wm;
+        if((wm = s.match(/^if you have exactly (\w+) cards in your hand, you win the game$/i))) return [{op:'win', wc:'hand=='+nOf(wm[1])}];
+        if(/^if your library has no cards in it, you win the game$/i.test(s)) return [{op:'win', wc:'libempty'}];
+        if((wm = s.match(/^you win the game if there are (\w+) or more counters on (?:it|~|this creature) or you have (\w+) or more cards in (?:your )?hand$/i))) return [{op:'win', wc:'cnt>='+nOf(wm[1])+'|hand>='+nOf(wm[2])}];
+        if((wm = s.match(/^counter target (.*?spell) unless its controller pays \{(\d+)\}(?: plus an additional \{1\} for each (.+?) you control)?$/i))){ const sp = tgtSpec(wm[1]); if(!sp || sp.k!=='spell') return null; return [{op:'counterunless', ti:T(sp), n:+wm[2], each:wm[3]?wm[3].toLowerCase():null}]; }
+      }
       if(/\b(may|if|unless|instead)\b/i.test(s) || /, where x is (?!the number of |(?:this creature's|its|~'s) (?:power|toughness)|your devotion to)/i.test(s)) return null;
       return matchSentence(s);
     }
@@ -765,6 +771,9 @@ const E = (() => {
       if((m = s.match(/^(you|each opponent|target opponent|target player) (gain|gains|lose|loses) life equal to the number of (.+)$/i))) return `${m[1]} ${m[2]} x life, where x is the number of ${m[3]}`;
       if((m = s.match(/^create a number of (.+?) tokens? equal to the number of (.+)$/i))) return `create x ${m[1]} tokens, where x is the number of ${m[2]}`;
       if((m = s.match(/^draw cards equal to the number of (.+)$/i))) return `draw x cards, where x is the number of ${m[1]}`;
+      if((m = s.match(/^draw cards equal to the greatest power among (.+?) you control$/i))) return `draw x cards, where x is the number of @maxpow:${m[1]}`;
+      if((m = s.match(/^(?:you )?gain life equal to the greatest power among (.+?) you control$/i))) return `you gain x life, where x is the number of @maxpow:${m[1]}`;
+      if((m = s.match(/^draw a card for each (-1\/-1|\+1\/\+1) counter on (it|~|this creature)$/i))) return `draw x cards, where x is the number of ${m[1]} counters on it`;
       if((m = s.match(/^(.+? deals?) damage to (any target|target .+?|each opponent) equal to the number of (.+)$/i))) return `${m[1]} x damage to ${m[2]}, where x is the number of ${m[3]}`;
       if((m = s.match(/^(?:you )?gain life equal to the power of target (.+)$/i))) return `you gain life equal to target ${m[1]}'s power`;
       if((m = s.match(/^(.+?) loses x life, where x is (this creature's|its) power$/i))) return `${m[1]} loses x life, where x is the number of @selfpow`;
@@ -774,9 +783,11 @@ const E = (() => {
     function matchSentence(s0){
       let m, xq = null, s = s0;
       if((m = s.match(/^(.*?),? where x is the number of (.+?)(?: you control)?$/i))){ s = m[1]; const w = m[2].toLowerCase();
-        xq = w==='cards in your hand' ? '@hand' : w==='@selfpow' ? '@selfpow' : /^colors among permanents/.test(w) ? '@colors' : (m = w.match(/^(.*?)\s*cards? in your graveyard$/)) ? '@gy:'+m[1] : w; }
+        xq = /^@maxpow:/.test(w) ? w : /^-1\/-1 counters on (it|~|this creature)$/.test(w) ? '@selfcnt:-1/-1' : /^\+1\/\+1 counters on (it|~|this creature)$/.test(w) ? '@selfcnt:+1/+1' : w==='cards in your hand' ? '@hand' : w==='@selfpow' ? '@selfpow' : /^colors among permanents/.test(w) ? '@colors' : (m = w.match(/^(.*?)\s*cards? in your graveyard$/)) ? '@gy:'+m[1] : w; }
       else if((m = s.match(/^(.*?),? where x is your devotion to (white|blue|black|red|green)$/i))){ s = m[1]; xq = '@dev:'+COLN[m[2].toLowerCase()]; }
-      const r = matchSentence2(s);
+      let r = matchSentence2(s);
+      if(!r && !xq){ const am = s.match(/^(you )?(draw .+?|gain \d+ life|create .+?|mill \w+ cards?|scry \d+|surveil \d+) and (?:you )?(draw .+|gain \d+ life|lose \d+ life|create .+|mill \w+ cards?|scry \d+|surveil \d+)$/i);
+        if(am){ const a = matchSentence2('you '+am[2]), b = a && matchSentence2('you '+am[3]); if(a && b) r = a.concat(b); } }
       if(r && xq) r.forEach(x=>x.xq = xq);
       return r;
     }
@@ -842,7 +853,7 @@ const E = (() => {
         const tm = w.match(/^(up to one )?target (.+)$/i); const sp = tm && tg(tm[1],tm[2]); if(!sp || sp.k!=='perm') return null;
         return [{op:'cnt', n, kind, ti:T(sp)}];
       }
-      if((m = s.match(/^((?:other )?[a-z ]+?) (you control|your opponents control) (?:gain (.+?) and )?get ([+-](?:\d+|x))\/([+-](?:\d+|x))(?: and gain (.+?))? until end of turn$/i))){
+      if((m = s.match(/^((?:other )?[a-z\- ]+?) (you control|your opponents control) (?:gain (.+?) and )?get ([+-](?:\d+|x))\/([+-](?:\d+|x))(?: and gain (.+?))? until end of turn$/i))){
         const kwT = m[3]||m[6]; const kw = kwT ? kwParse(kwT) : []; if(kwT && !kw.length) return null;
         const q = m[1].toLowerCase().replace(/^other /,'');
         return [{op:'pump', p:m[4], t:m[5], kw, all:true, other:/^other /i.test(m[1]), q:q==='creatures'?'':q, opp:/opponents/i.test(m[2])}];
@@ -1080,6 +1091,8 @@ const E = (() => {
     const countX = q0 => { const q = sub(q0);
       if(q==='@hand') return st.P[s].hand.length;
       if(q==='@selfpow') return src ? Math.max(0,power(st,src)) : 0;
+      if(q.startsWith('@selfcnt:')) return src ? (src.cnt[q.slice(9)]||0) : 0;
+      if(q.startsWith('@maxpow:')){ const w = q.slice(8).replace(/s\b/g,''); let mx = 0; for(const id of st.bf){ const c = st.C[id]; if(c.ctl===s && isT(face(st,c),'creature') && qual(st,c,w)) mx = Math.max(mx, power(st,c)); } return mx; }
       if(q==='@colors'){ const cs = new Set(); for(const id of st.bf){ const c = st.C[id]; if(c.ctl===s) for(const x of (face(st,c).colors||[])) cs.add(x); } return cs.size; }
       if(q.startsWith('@dev:')){ const k = q.slice(5); let n = 0; for(const id of st.bf){ const c = st.C[id]; if(c.ctl===s) n += ((face(st,c).cost||'').match(new RegExp('\\{[^}]*'+k+'[^}]*\\}','g'))||[]).length; } return n; }
       if(q.startsWith('@gy:')){ const w = q.slice(4).trim(); return st.P[s].gy.filter(id=>!w || qual(st,st.C[id],w.replace(/s\b/g,''))).length; }
@@ -1112,6 +1125,10 @@ const E = (() => {
           D(`${ex?'Exilia':'Destruye'} ${k} permanente(s)`); break;
         }
         case 'counter': { const o = st.stack.find(x=>x.sid===r.sid); if(o){ D(`Contrarresta ${nameOf(o.card)}`); move(st,o.card,'gy'); } break; }
+        case 'counterunless': { const o = st.stack.find(x=>x.sid===r.sid); if(!o) break; const nn = stp.n + (stp.each ? countX(stp.each) : 0);
+          st.pend.push({id:pid(st), k:'unless', s:o.s, sid:o.sid, n:nn, by:s, name:nameOf(o.card), desc:`Paga {${nn}} o se contrarresta ${nameOf(o.card)}`}); D(`${nameOf(o.card)}: se contrarresta salvo que su controlador pague {${nn}}`); break; }
+        case 'win': { const P = st.P[s]; const ok = stp.wc.split('|').some(c=>{ let m; if((m = c.match(/^hand==(\d+)$/))) return P.hand.length===+m[1]; if((m = c.match(/^hand>=(\d+)$/))) return P.hand.length>=+m[1]; if(c==='libempty') return P.lib.length===0; if((m = c.match(/^cnt>=(\d+)$/))) return !!src && Object.values(src.cnt||{}).reduce((a,b)=>a+(+b||0),0)>=+m[1]; return false; });
+          if(ok){ D(`¡${nm(st,s)} gana la partida!`); for(const p of alive(st)) if(p!==s) lose(st,p,`${nm(st,s)} gana con ${src?nameOf(src.id):'un efecto'}`); } else D('No se cumple la condición para ganar'); break; }
         case 'dmg': hurt(r,n); break;
         case 'dmgp': for(const p of players(stp.who)) hurt({p},n); break;
         case 'dmgall': for(const id of [...st.bf]){ const c = st.C[id]; if(stp.other && src && id===src.id) continue; if(isT(face(st,c),'creature') && permOk(st,c,Object.assign({},stp.spec,{q:stp.spec.q.replace(/^creatures?\b/,'').trim()||''}),s)) hurt({c:id},n); } break;
@@ -1271,7 +1288,8 @@ const E = (() => {
         if(st.monarch===A) st.tq.push({s:A,src:null,name:'Monarca',text:'Roba una carta (eres el monarca).',auto:{draw:1}});
         break;
       case 'cleanup': {
-        const over = P.maxHand>=0 ? P.hand.length - P.maxHand : 0;
+        const noMax = st.bf.some(id=>{ const c = st.C[id]; return c.ctl===A && !c.fd && /(^|\n)you have no maximum hand size\.?(\n|$)/i.test(face(st,c).text||''); });
+        const over = P.maxHand>=0 && !noMax ? P.hand.length - P.maxHand : 0;
         if(over>0){ st.pend.push({id:pid(st),k:'discard',s:A,n:over}); return; }
         return finishCleanup(st);
       }
@@ -1743,6 +1761,10 @@ const E = (() => {
       const v = String(a.v||'').trim(); if(!v || v.length>30) return 'Elige un tipo de criatura';
       st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} elige el tipo: ${v}`);
       const r = runPlan(st,a.s,{steps:p.rest||[],needs:p.needs||[],manual:[]},p.tg,Object.assign({},p.ctx||{},{type:v})); if(st.lastRes && st.lastRes.done) st.lastRes.done = st.lastRes.done.concat(r.done);
+    } else if(p.k==='unless'){
+      const o = st.stack.find(x=>x.sid===p.sid);
+      if(a.v==='pay'){ const pay = payFor(st,a.s,parseCost('{'+p.n+'}'),0,'auto'); if(!pay) return `No tienes {${p.n}} disponible`; applyPay(st,a.s,pay); st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} paga {${p.n}}: ${p.name} no se contrarresta`); }
+      else { st.pend.splice(i,1); if(o){ st.stack.splice(st.stack.indexOf(o),1); if(o.card) move(st,o.card,'gy'); } log(st,a.s,`${nm(st,a.s)} no paga: se contrarresta ${p.name}`); }
     } else if(p.k==='askcolor'){
       if(!['W','U','B','R','G'].includes(a.v)) return 'Elige un color'; st.pend.splice(i,1); st.P[a.s].pool[a.v]++; log(st,a.s,`${nm(st,a.s)} añade {${a.v}}`);
     } else if(p.k==='scry'){
@@ -2897,6 +2919,7 @@ const Game = {
       if(p.k==='tg') out.push(`<div class="prompt"><b>Elige objetivos:</b> <span class="small">${h(p.name)} — ${h(p.text.slice(0,120))}</span><span class="grow"></span><button class="btn" data-g="tgnone" data-pid="${p.id}">Sin objetivos</button><button class="btn pri" data-g="tg" data-pid="${p.id}">Elegir</button></div>`);
       if(p.k==='pick') out.push(`<div class="prompt"><b>${h(p.desc)}</b> <span class="small">(elige ${p.up?'hasta ':''}${Math.min(p.n, E.pickCands(st,me,p).length)})</span><span class="grow"></span><button class="btn pri" data-g="pick" data-pid="${p.id}">Elegir</button></div>`);
       if(p.k==='asktype') out.push(`<div class="prompt"><b>Elige un tipo de criatura</b><span class="grow"></span><button class="btn pri" data-g="asktype" data-pid="${p.id}">Elegir</button></div>`);
+      if(p.k==='unless') out.push(`<div class="prompt"><b>${h(p.desc)}</b><span class="grow"></span><button class="btn" data-g="unless" data-pid="${p.id}" data-v="no">No pagar</button><button class="btn pri" data-g="unless" data-pid="${p.id}" data-v="pay">Pagar {${p.n}}</button></div>`);
       if(p.k==='askcolor') out.push(`<div class="prompt"><b>Elige el color del maná</b><span class="grow"></span>${['W','U','B','R','G'].map(c=>`<button class="btn sm" data-g="askcolor" data-pid="${p.id}" data-v="${c}"><span class="pip ${c}">${c}</span></button>`).join('')}</div>`);
       if(p.k==='scry') out.push(`<div class="prompt"><b>${p.surveil?'Vigila':'Adivina'} ${p.n}</b><span class="grow"></span><button class="btn pri" data-g="scry" data-pid="${p.id}">Mirar cartas</button></div>`);
       if(p.k==='cz') out.push(`<div class="prompt"><b>¿Mandar ${h(this.face(p.card).name)} a la zona de mando?</b><span class="small">(iba a ${E.ZN[p.from]})</span><span class="grow"></span><button class="btn" data-g="cz" data-pid="${p.id}" data-v="0">No</button><button class="btn pri" data-g="cz" data-pid="${p.id}" data-v="1">Sí</button></div>`);
@@ -3344,6 +3367,7 @@ document.addEventListener('click',e=>{
     case 'scry': { const p = st.pend.find(x=>x.id===g.dataset.pid); if(p) Game.scrySheet(p.n,p.id); break; }
     case 'pick': { const p = st.pend.find(x=>x.id===g.dataset.pid); if(p) Game.pickSheet(p); break; }
     case 'askcolor': Game.send({k:'choose',pid:g.dataset.pid,v:g.dataset.v}); break;
+    case 'unless': Game.send({k:'choose',pid:g.dataset.pid,v:g.dataset.v}); break;
     case 'asktype': { const p = st.pend.find(x=>x.id===g.dataset.pid); if(!p) break; Sheet.open(()=>`<div class="hd"><h3>Elige un tipo de criatura</h3><button class="btn sm" data-close>✕</button></div><div class="row"><input id="tyv" placeholder="Escribe un tipo (en inglés)" style="flex:1"><button class="btn pri" data-a="ok">Aceptar</button></div><div class="acts" style="margin-top:8px">${(p.opts||[]).map(t=>`<button class="btn sm" data-pick="${h(t)}">${h(t)}</button>`).join('')}</div>`,{pick:v=>{ if(Game.send({k:'choose',pid:p.id,v})) Sheet.close(); },act:a=>{ const v = $('#tyv').value.trim(); if(v && Game.send({k:'choose',pid:p.id,v})) Sheet.close(); }}); break; }
     case 'seenres': Game.seenRes = st.lastRes ? st.lastRes.n : 0; Game.render(); break;
     case 'pool': Game.poolSheet(); break;
