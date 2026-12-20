@@ -290,8 +290,20 @@ const E = (() => {
     return uniq([...k, ...(c.kw||[]), ...(c.tmp.kw||[]), ...(s ? s.kw : []), ...Object.keys(c.cnt||{}).filter(x=>c.cnt[x]>0 && KW.includes(x))]);
   }
   const hasKw = (st,c,k) => kwList(st,c).includes(k);
-  function power(st,c){ const f = face(st,c), s = statics(st)[c.id]; return num(f.pow) + (c.cnt['+1/+1']||0) - (c.cnt['-1/-1']||0) + c.mod.p + c.tmp.p + (s?s.p:0); }
-  function tough(st,c){ const f = face(st,c), s = statics(st)[c.id]; return num(f.tou) + (c.cnt['+1/+1']||0) - (c.cnt['-1/-1']||0) + c.mod.t + c.tmp.t + (s?s.t:0); }
+  function cdaPT(st,c,f,k){
+    const raw = k==='pow' ? f.pow : f.tou; if(raw!=null && raw!=='' && !/\*/.test(String(raw))) return num(raw);
+    const t = String(f.text||''); const m = t.match(/(?:~|this creature|this token|[^.\n]+?)'s? (power and toughness are each|power is|toughness is) equal to the number of ([^.\n]+)/i);
+    if(!m || (k==='pow' && /^toughness/i.test(m[1])) || (k==='tou' && /^power is/i.test(m[1]))) return num(raw);
+    const w = m[2].toLowerCase().trim(), P = st.P[c.ctl]; let mm;
+    if((mm = w.match(/^(.*?)\s*cards? in your graveyard$/))) return P.gy.filter(id=>!mm[1] || isT(face(st,st.C[id]), mm[1].replace(/ cards?$/,''))).length;
+    if((mm = w.match(/^(.*?)\s*cards? in all graveyards$/))) return st.order.reduce((a,p)=>a+st.P[p].gy.filter(id=>!mm[1] || isT(face(st,st.C[id]), mm[1])).length,0);
+    if(w==='cards in your hand') return P.hand.length;
+    if(w==='your life total' || /^life/.test(w)) return P.life;
+    if((mm = w.match(/^(.+?) you control$/))){ const q = mm[1].replace(/s$/,''); return st.bf.filter(id=>{ const x = st.C[id]; return x.ctl===c.ctl && isT(face(st,x), q.replace(/^other /,'')) && !(/^other /.test(q) && id===c.id); }).length; }
+    return num(raw);
+  }
+  function power(st,c){ const f = face(st,c), s = statics(st)[c.id]; return cdaPT(st,c,f,'pow') + (c.cnt['+1/+1']||0) - (c.cnt['-1/-1']||0) + c.mod.p + c.tmp.p + (s?s.p:0); }
+  function tough(st,c){ const f = face(st,c), s = statics(st)[c.id]; return cdaPT(st,c,f,'tou') + (c.cnt['+1/+1']||0) - (c.cnt['-1/-1']||0) + c.mod.t + c.tmp.t + (s?s.t:0); }
   const sick = (st,c) => c.since >= st.P[c.ctl].turnStart && !hasKw(st,c,'haste');
   const selfLine = (f,re) => lines(f).some(L => new RegExp('^'+selfRe(f)+' '+re,'i').test(L));
   const cantBlock = (st,c) => { const f = face(st,c); return selfLine(f,"can't (?:attack or )?block\\.?$"); };
@@ -740,6 +752,7 @@ const E = (() => {
         if(/^reveal the top ten cards of your library\. for each card type, you may put a card of that type from among the revealed cards into your hand\. put the rest on the bottom of your library in a random order$/i.test(L)){ P.steps.push({op:'pick', zone:'top', look:'10', who:'you', q:'', n:8, up:true, dest:'hand', rest:'bottom', pertype:true, reveal:true, desc:'Mira las 10 primeras: una carta de cada tipo a la mano'}); continue; }
         if(/^(?:you may )?look at the top x cards of your library, where x is that creature's power\. if you do, put one of those cards on top of your library and the rest on the bottom of your library in any order$/i.test(L)){ P.steps.push({op:'pick', zone:'top', look:'x', xq:'@evpow', who:'you', q:'', n:1, up:true, dest:'libtop', rest:'bottom', desc:'Elige la carta que dejas arriba (el resto, al fondo)'}); continue; }
         if((lm = L.match(/^mill (\w+) cards, then you may put an? (.+?) card from among the milled cards (on top of your library|into your hand|onto the battlefield)$/i))){ P.steps.push({op:'mill', n:lm[1], who:'you'}, {op:'pick', zone:'milled', who:'you', q:lm[2].toLowerCase(), n:1, up:true, dest:/top/i.test(lm[3])?'libtop':/hand/i.test(lm[3])?'hand':'bf', desc:'Elige entre las cartas molidas'}); continue; }
+        if(opts.ev && /^you may sacrifice one of them\. if you do, reveal cards from the top of your library until you reveal a creature card that shares a creature type with the sacrificed creature\. put that card onto the battlefield and the rest on the bottom of your library in a random order$/i.test(L)){ P.steps.push({op:'pick', zone:'evbf', who:'you', q:'creature', n:1, up:true, dest:'gy', desc:'Puedes sacrificar una de las criaturas que hicieron daño'}, {op:'revealuntil', q:'creature', n:1, share:true, needPicked:true, dest:'bf', rest:'bottom'}); continue; }
         if(opts.ev && /^put one of them onto the battlefield$/i.test(L)){ P.steps.push({op:'pick', zone:'evids', who:'you', q:'', n:1, dest:'bf', desc:'Elige cuál de ellas pones en el campo'}); continue; }
         if((lm = L.match(/^(?:reveal|look at) the top card of your library\. if it's an? (\w+) card, (?:you may )?put it onto the battlefield( tapped)?\. (?:otherwise|if you don't put the card onto the battlefield), put (?:it|that card) into your hand$/i))){ P.steps.push({op:'toporelse', q:lm[1].toLowerCase(), tapped:!!lm[2]}); continue; }
         if(/^choose a card at random in your graveyard\. if it's a creature card, put it onto the battlefield\. otherwise, put it into your hand$/i.test(L)){ P.steps.push({op:'randomgy'}); continue; }
@@ -1093,6 +1106,7 @@ const E = (() => {
     if(pk.zone==='hand') return P.hand.filter(ok);
     if(pk.zone==='gy') return P.gy.filter(ok);
     if(pk.zone==='bf') return st.bf.filter(id=>st.C[id].ctl===p && ok(id));
+    if(pk.zone==='evbf') return (pk.ids||[]).filter(id=>st.C[id] && st.C[id].zone==='bf' && st.C[id].ctl===p && ok(id));
     if(pk.zone==='milled' || pk.zone==='evids') return (pk.ids||[]).filter(id=>st.C[id] && st.C[id].zone==='gy' && ok(id));
     if(pk.zone==='bfgy') return [...st.bf.filter(id=>st.C[id].ctl===p && ok(id)), ...P.gy.filter(ok)];
     if(pk.zone==='allbfgy'){ const mine = st.bf.filter(id=>st.C[id].ctl===p && ok(id)), other = st.bf.filter(id=>st.C[id].ctl!==p && ok(id)); return [...mine, ...other]; }
@@ -1223,7 +1237,7 @@ const E = (() => {
         case 'pick': {
           const who = stp.who==='target' ? (r && r.p!=null ? [r.p] : []) : stp.who==='last' ? (last ? [last.ctl] : []) : players(stp.who);
           for(const p of who){
-            const pk = {zone:stp.zone, q:sub(stp.q), n:stp.n==='x' ? XX : (typeof stp.n==='number' ? stp.n : nOf(stp.n,XX)), up:!!stp.up, dest:stp.dest, rest:stp.rest||null, look:stp.look!=null ? nOf(stp.look,XX) : null, pertype:!!stp.pertype, ids:stp.zone==='milled' ? lastMilled.slice() : stp.zone==='evids' ? ((ctx.ev && ctx.ev.ids)||[]).slice() : undefined, shuffle:!!stp.shuffle, reveal:!!stp.reveal, desc:stp.desc||'Elige', basic:!!stp.basic, cnt:stp.cnt==='x' ? XX : (stp.cnt||1), tap:!!stp.tap};
+            const pk = {zone:stp.zone, q:sub(stp.q), n:stp.n==='x' ? XX : (typeof stp.n==='number' ? stp.n : nOf(stp.n,XX)), up:!!stp.up, dest:stp.dest, rest:stp.rest||null, look:stp.look!=null ? nOf(stp.look,XX) : null, pertype:!!stp.pertype, ids:stp.zone==='milled' ? lastMilled.slice() : (stp.zone==='evids' || stp.zone==='evbf') ? ((ctx.ev && ctx.ev.ids)||[]).slice() : undefined, shuffle:!!stp.shuffle, reveal:!!stp.reveal, desc:stp.desc||'Elige', basic:!!stp.basic, cnt:stp.cnt==='x' ? XX : (stp.cnt||1), tap:!!stp.tap};
             const cand = pickCands(st,p,pk);
             if(!cand.length && pk.zone!=='top'){ if(pk.shuffle) shuffle(st.P[p].lib, rng(st.seq+':pk:'+p)); D(`${nm(st,p)}: no hay cartas válidas (${pk.desc})`); continue; }
             const k = pl.steps.indexOf(stp0); const restSteps = pl.steps.slice(k+1);
@@ -1306,8 +1320,10 @@ const E = (() => {
         case 'untap': T.tap = false; D(`Endereza ${nameOf(T.id)}`); break;
         case 'mill': for(const p of r ? [r.p] : players(stp.who)){ const ids = st.P[p].lib.slice(0,n); for(const id of ids) move(st,id,'gy'); lastMilled = ids.slice(); D(`${nm(st,p)} muele ${ids.length}`);
           const cr = ids.filter(id=>isT(face(st,st.C[id]),'creature')); if(cr.length) for(const pid0 of st.bf){ const Q = st.C[pid0]; if(Q.ctl!==p || Q.fd) continue; for(const t of trigLines(face(st,Q))) if(/^Whenever one or more creature cards are put into your graveyard from your library/i.test(t.l)) queue(st,Q,t,undefined,{ids:cr}); } } break;
-        case 'revealuntil': { const P0 = st.P[s]; const need = stp.n==='x' ? XX : (+stp.n||1); const q = sub(stp.q); const alts = q.split(/,? or |, /).map(x=>x.trim()).filter(Boolean);
-          const okc = id => !alts.length || alts.some(a=>qual(st,st.C[id],a.replace(/ cards?$/,'')));
+        case 'revealuntil': { if(stp.needPicked && !(ctx.picked && ctx.picked.length)) break; const P0 = st.P[s]; const need = stp.n==='x' ? XX : (+stp.n||1); const q = sub(stp.q); const alts = q.split(/,? or |, /).map(x=>x.trim()).filter(Boolean);
+          const subt = f0 => (String(f0.type||'').split('—')[1]||'').trim().split(/\s+/).filter(Boolean);
+          const sh = stp.share && ctx.picked && ctx.picked[0] ? subt(face(st,st.C[ctx.picked[0]])) : null;
+          const okc = id => (!alts.length || alts.some(a=>qual(st,st.C[id],a.replace(/ cards?$/,'')))) && (!sh || subt(face(st,st.C[id])).some(t=>sh.includes(t)) || /changeling/i.test(face(st,st.C[id]).text||''));
           const rev = [], got = []; for(const id of P0.lib.slice()){ if(got.length>=need) break; rev.push(id); if(okc(id)) got.push(id); }
           for(const id of got) move(st,id, stp.dest==='bft'?'bf':stp.dest, {ctl:s, tapped:stp.dest==='bft'});
           const rest = rev.filter(id=>!got.includes(id));
@@ -1524,11 +1540,13 @@ const E = (() => {
     }
     for(const s in gains){ st.P[s].life += gains[s]; log(st,+s,`${nm(st,+s)} gana ${gains[s]} vidas (vínculo vital)`); }
     inv(st);
+    const oneMore = {};
     for(const [S,p,dn] of hitPlayers){
       const f = face(st,S); const ev = {c:S.id, p, n:dn||0};
       for(const t of trigLines(f)) if(new RegExp('^Whenever '+selfRe(f)+' deals combat damage to a player','i').test(t.l)) queue(st,S,t,undefined,ev);
-      for(const id of st.bf){ const P = st.C[id]; if(P.fd) continue; for(const t of trigLines(face(st,P))){ const m = t.l.match(/^Whenever (?:a|one or more) (.+?) deals? combat damage to (?:a player|an opponent|one of your opponents)/i); if(m && id!==S.id && nounMatch(st,S,f,m[1],P.ctl)) queue(st,P,t,undefined,ev); } }
+      for(const id of st.bf){ const P = st.C[id]; if(P.fd) continue; for(const t of trigLines(face(st,P))){ const m = t.l.match(/^Whenever (?:a|one or more) (.+?) deals? combat damage to (?:a player|an opponent|one of your opponents)/i); if(m && id!==S.id && nounMatch(st,S,f,m[1],P.ctl)){ if(/^Whenever one or more/i.test(t.l)){ const k = id+':'+t.i; (oneMore[k] = oneMore[k] || {P, t, ids:[], p}).ids.push(S.id); } else queue(st,P,t,undefined,ev); } } }
     }
+    for(const k in oneMore){ const o = oneMore[k]; queue(st,o.P,o.t,undefined,{ids:uniq(o.ids), c:o.ids[0], p:o.p}); }
   }
 
   /* ---------- resolución ---------- */
@@ -1577,7 +1595,7 @@ const E = (() => {
       }
       if(o.kind==='equip') st.lastRes.done = ['Equipado'];
       else if(o.auto){ runAuto(st,o.s,o.auto); st.lastRes.done = [o.auto.draw?`Roba ${o.auto.draw}`:`Gana ${o.auto.gain} vidas`]; st.lastRes.manual = []; }
-      else Object.assign(st.lastRes, runPlan(st,o.s,planOf(o.text,{name:o.name,trig:o.k==='trig',ev:!!o.ev}),o.tg,{src:o.src,x:o.x,ev:o.ev||null}));
+      else Object.assign(st.lastRes, runPlan(st,o.s,planOf(o.text,{name:o.name,trig:o.k==='trig',ev:!!o.ev}),o.tg,{src:o.src,x:o.x!=null?o.x:(o.ev&&o.ev.x)||0,ev:o.ev||null}));
     }
   }
 
@@ -1662,6 +1680,7 @@ const E = (() => {
     st.passed = []; st.prio = s;
     log(st,s,`${P.name} lanza ${f.name}${from==='cz'?' desde la zona de mando':from!=='hand'?' desde '+ZN[from]:''}${X?` (X=${X})`:''}${kick?` con estímulo${kick>1?' ×'+kick:''}`:''}${gift!=null?` prometiendo un regalo a ${st.P[gift].name}`:''}${a.pay==='free'?' ✋ sin pagar coste':` pagando ${costStr(cost)}`}${a.tgt?` → ${cn(st,a.tgt)}`:''}`, a.pay==='free');
     castTrig(st,c,s);
+    for(const t of trigLines(f)) if(/^When you cast (?:this spell|~)\b/i.test(t.l) || new RegExp('^When you cast '+selfRe(f)+'\\b','i').test(t.l)) queue(st,c,t,s,{c:c.id, x:X});
   };
   H.land = (st,a) => {
     const s = a.s; const e = needPrio(st,s); if(e) return e;
@@ -1842,7 +1861,7 @@ const E = (() => {
       if(p.zone==='top') for(const id of looked.filter(x=>!ids.includes(x))){ if(p.rest==='gy') move(st,id,'gy'); else if(p.rest!=='libtop') move(st,id,'lib',{pos:'bottom'}); }
       const pub = p.reveal || ['bf','bft','gy'].includes(p.dest) || p.zone!=='lib' && p.zone!=='top';
       log(st,p.s,`${P.name} — ${p.desc}: ${ids.length ? (pub ? names.join(', ') : ids.length+' carta(s)') : 'ninguna'}${p.shuffle?' (baraja)':''}`);
-      if(p.rest && p.rest.length){ const r = runPlan(st,p.cs!=null?p.cs:p.s,{steps:p.rest,needs:p.needs||[],manual:[]},p.tg,p.ctx||{}); if(st.lastRes && st.lastRes.done) st.lastRes.done = st.lastRes.done.concat(r.done); }
+      if(p.rest && p.rest.length){ const r = runPlan(st,p.cs!=null?p.cs:p.s,{steps:p.rest,needs:p.needs||[],manual:[]},p.tg,Object.assign({},p.ctx||{},{picked:ids})); if(st.lastRes && st.lastRes.done) st.lastRes.done = st.lastRes.done.concat(r.done); }
     } else if(p.k==='asktype'){
       const v = String(a.v||'').trim(); if(!v || v.length>30) return 'Elige un tipo de criatura';
       st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} elige el tipo: ${v}`);
