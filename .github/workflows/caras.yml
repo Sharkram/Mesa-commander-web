@@ -1,0 +1,18 @@
+name: Mitades de cartas
+on:
+  push:
+    paths: ['tools/caras.py']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  caras:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/caras.py
+      - run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add cartas_mesa.json
+          git diff --cached --quiet || (git commit -m "Mitades de cartas partidas y aventura" && git push)
