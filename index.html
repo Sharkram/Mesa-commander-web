@@ -208,7 +208,7 @@ const E = (() => {
   const STEPS = ['untap','upkeep','draw','main1','bcombat','attack','block','fsdamage','damage','ecombat','main2','end','cleanup'];
   const STEP_ES = {untap:'Enderezar',upkeep:'Mantenimiento',draw:'Robar',main1:'Principal 1',bcombat:'Inicio de combate',attack:'Atacantes',block:'Bloqueadores',fsdamage:'Daño (primero)',damage:'Daño de combate',ecombat:'Fin de combate',main2:'Principal 2',end:'Paso final',cleanup:'Limpieza'};
   const MANA = ['W','U','B','R','G','C'];
-  const KW = ['myriad','flying','reach','trample','vigilance','haste','lifelink','deathtouch','first strike','double strike','menace','indestructible','hexproof','shroud','defender','infect','wither','fear','intimidate','shadow','horsemanship','flash','skulk','ward'];
+  const KW = ['prowess','myriad','flying','reach','trample','vigilance','haste','lifelink','deathtouch','first strike','double strike','menace','indestructible','hexproof','shroud','defender','infect','wither','fear','intimidate','shadow','horsemanship','flash','skulk','ward'];
   const ZN = {lib:'biblioteca',hand:'mano',gy:'cementerio',ex:'exilio',cz:'zona de mando',bf:'campo de batalla',stack:'pila'};
 
   /* ---------- utilidades ---------- */
@@ -224,6 +224,14 @@ const E = (() => {
   /* ---------- caras y características ---------- */
   const FD = {name:'Carta boca abajo',type:'Creature',pow:'2',tou:'2',text:'',kw:[],cost:'',ci:[],colors:[]};
   function face(st,c){
+    const b = face0(st,c); if(st._grBusy || c.zone!=='bf' || b===FD || !st.bf) return b;
+    const s = statics(st)[c.id]; if(!s || (!(s.gr&&s.gr.length) && !s.notCre)) return b;
+    if(c._gf && c._gf.s===s && c._gf.b===b) return c._gf.f;
+    const f = Object.assign({}, b); if(s.gr && s.gr.length) f.text = (b.text ? b.text+'\n' : '') + uniq(s.gr).join('\n');
+    if(s.notCre) f.type = String(b.type||'').replace(/\bCreature\b ?/,'').replace(/ — .*$/,m=>/creature/i.test(b.type)?'':m).trim();
+    try{ Object.defineProperty(c,'_gf',{value:{s,b,f},writable:true,configurable:true,enumerable:false}); }catch(e){}
+    return f; }
+  function face0(st,c){
     if(c.fd) return FD;
     if(c.over) return c.over;
     const d = st.defs[c.d];
@@ -266,6 +274,7 @@ const E = (() => {
     if((m = cond.match(/^equipped creature is (legendary|attacking)$/i))) return {k:'att', w:m[1].toLowerCase()};
     if(/^this (?:equipment|aura) is attached to a creature$/i.test(cond)) return {k:'attached'};
     if(/^this permanent is a creature$/i.test(cond)) return {k:'iscre'};
+    if((m = cond.match(/^your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))? is less than (\w+)$/i))) return {k:'devo', c:[COLW[m[1].toLowerCase()], m[2]?COLW[m[2].toLowerCase()]:null].filter(Boolean), n:NUMS[m[3].toLowerCase()]||+m[3]};
     if(/^there are four or more card types among cards in your graveyard$/i.test(cond)) return {k:'delirium'};
     if((m = cond.match(/^there are (\w+) or more cards in your graveyard$/i))) return {k:'gyn', n:NUMS[m[1].toLowerCase()]||+m[1]};
     if((m = cond.match(/^there are (\w+) or more lore counters among sagas you control$/i))) return {k:'lore', n:NUMS[m[1].toLowerCase()]||+m[1]};
@@ -281,36 +290,40 @@ const E = (() => {
     case 'att': { const A = c.att && st.C[c.att]; if(!A) return false; return cd.w==='legendary' ? isT(face(st,A),'legendary') : !!A.atk; }
     case 'attached': return !!c.att;
     case 'iscre': return isT(face(st,c),'creature');
+    case 'devo': { let n = 0; for(const id of st.bf){ const o = st.C[id]; if(o.ctl!==s) continue; const cost = String(face(st,o).cost||''); for(const sym of cost.match(/\{[^}]+\}/g)||[]) if(cd.c.some(k=>sym.includes(k))) n++; } return n < cd.n; }
     case 'delirium': { const TY = ['artifact','battle','creature','enchantment','instant','kindred','land','planeswalker','sorcery']; const set = new Set(); for(const id of st.P[s].gy){ const f = face(st,st.C[id]); for(const t of TY) if(isT(f,t)) set.add(t); } return set.size>=4; }
     case 'gyn': return st.P[s].gy.length>=cd.n;
     case 'lore': return st.bf.reduce((a,id)=>{ const o = st.C[id]; return a + (o.ctl===s && isT(face(st,o),'saga') ? (o.cnt.lore||0) : 0); },0) >= cd.n;
   } return false; }
   function parseStatic(L0,f){
     let L = String(L0).replace(/\.$/,'').replace(/^[A-Z][a-z]+ — /,'').trim(); let cond = null, m;
-    if(/^(When|Whenever|At)\b/i.test(L) || /:|\btarget\b|"/i.test(L)) return null;
+    { const Lq = L.replace(/"[^"]*"/g,'Q'); if(/^(When|Whenever|At)\b/i.test(Lq) || /:|\btarget\b|"/i.test(Lq)) return null; }
     if((m = L.match(/^As long as (.+?), (.+)$/i))){ cond = condParse(m[1]); if(!cond) return null; L = m[2]; }
     else if((m = L.match(/^(.+?) as long as (.+)$/i))){ cond = condParse(m[2]); if(!cond) return null; L = m[1]; }
+    if((m = L.match(/^(this creature|~|[A-Z][^,]*?) isn't a creature$/i)) && cond) return {p:0,t:0,kw:[],gr:[],other:false,scope:{self:true},cond,notCre:true};
     m = L.match(/^(Other |Each other )?(.+?) (gets|get|has|have) (.+)$/i); if(!m) return null;
-    const other = !!m[1], subj = m[2].trim(), body = m[4].trim();
-    let p = 0, t = 0, kt = null; const bm = body.match(/^([+-]\d+)\/([+-]\d+)(?: and (?:has|have) (.+))?$/i);
-    if(bm){ p = num(bm[1]); t = num(bm[2]); kt = bm[3]||null; } else kt = body;
+    let other = !!m[1]; const subj = m[2].trim(); let body = m[4].trim(); const gr = [...body.matchAll(/"([^"]+)"/g)].map(x=>x[1].replace(/\bthis (creature|land|artifact|token|permanent)\b/gi,'this $1')); if(gr.length){ body = body.replace(/\s*(?:,\s*)?(?:and\s+)?"[^"]+"/g,'').replace(/\s+and$/,'').trim(); }
+    let p = 0, t = 0, kt = null; const bm = !body ? null : body.match(/^([+-]\d+)\/([+-]\d+)(?: and (?:has|have) (.+))?$/i);
+    if(bm){ p = num(bm[1]); t = num(bm[2]); kt = bm[3]||null; } else kt = body||null;
     if(kt) kt = kt.replace(/\bward \{\d+\}/ig,'ward');
     const kw = kt ? kwParse(kt) : []; if(kt && (!kw.length || kw.length!==kt.split(/,\s*(?:and\s+)?|\s+and\s+/).length)) return null;
-    if(!p && !t && !kw.length) return null;
+    if(!bm && !body && gr.length){ /* solo comillas */ }
+    else if(!p && !t && !kw.length) return null;
     let scope;
     const nm0 = (f && f.name) || '~', sh = nm0.split(',')[0];
     if(/^(this (creature|permanent|artifact|enchantment|vehicle)|~)$/i.test(subj) || subj===nm0 || subj===sh) scope = {self:true};
     else if(/^(equipped|enchanted) creature$/i.test(subj)) scope = {att:true};
     else if((m = subj.match(/^(?:each )?(.+?) you control with (?:an? (.+?) counter|counters) on (?:it|them)$/i))){ const q = PLUR(m[1]); if(/\b(that|with|each|for)\b/.test(q)) return null; scope = {q, who:'you', cntK: m[2]||'*'}; }
-    else { const sm = subj.match(/^(?:all )?(.+?)(?: (you control|your opponents control))?( of the chosen type)?$/i); if(!sm) return null;
+    else { let subj2 = subj.replace(/^each /i,''); let oth2 = false; subj2 = subj2.replace(/ other than (this \w+|~)$/i,()=>{ oth2 = true; return ''; }); const sm = subj2.match(/^(?:all )?(.+?)(?: (you control|your opponents control))?( of the chosen type)?$/i); if(!sm) return null;
       const q = PLUR(sm[1]); if(!q || /\b(that|with|without|each|equal|for)\b/.test(q)) return null;
-      scope = {q, who: sm[2] ? (/opponents/i.test(sm[2]) ? 'opp' : 'you') : 'all', chosen:!!sm[3]}; }
-    return {p, t, kw, other, scope, cond};
+      scope = {q, who: sm[2] ? (/opponents/i.test(sm[2]) ? 'opp' : 'you') : 'all', chosen:!!sm[3]}; if(oth2) other = true; }
+    return {p, t, kw, other, scope, cond, gr};
   }
   function statics(st){
     if(st._sc) return st._sc;
     const r = {};
-    const add = (id,p,t,kw) => { const o = r[id] || (r[id] = {p:0,t:0,kw:[]}); o.p+=p; o.t+=t; if(kw) o.kw.push(...kw); };
+    const add = (id,p,t,kw,gr,nc) => { const o = r[id] || (r[id] = {p:0,t:0,kw:[],gr:[]}); o.p+=p; o.t+=t; if(kw) o.kw.push(...kw); if(gr) o.gr.push(...gr); if(nc) o.notCre = true; };
+    st._grBusy = (st._grBusy||0) + 1; try{
     for(const id of st.bf){
       const c = st.C[id]; if(c.fd) continue; const f = face(st,c);
       for(const L of lines(f)){
@@ -321,9 +334,10 @@ const E = (() => {
         else if(d.scope.att) ids = c.att ? [c.att] : [];
         else ids = st.bf.filter(oid=>{ const o = st.C[oid]; if(d.scope.who==='you' && o.ctl!==c.ctl) return false; if(d.scope.who==='opp' && o.ctl===c.ctl) return false; if(d.other && oid===id) return false;
           if(d.scope.chosen && !(c.chosenType && isT(face(st,o),String(c.chosenType).toLowerCase()))) return false; if(d.scope.cntK && !(d.scope.cntK==='*' ? Object.values(o.cnt||{}).some(v=>v>0) : (o.cnt[d.scope.cntK]||0)>0)) return false; return qual(st,o,d.scope.q); });
-        for(const oid of ids){ const o = st.C[oid]; if(!o || o.zone!=='bf') continue; const cre = isT(face(st,o),'creature'); add(oid, cre?d.p:0, cre?d.t:0, d.kw.length?d.kw:null); }
+        for(const oid of ids){ const o = st.C[oid]; if(!o || o.zone!=='bf') continue; const cre = isT(face(st,o),'creature'); add(oid, cre?d.p:0, cre?d.t:0, d.kw.length?d.kw:null, d.gr&&d.gr.length?d.gr:null, d.notCre); }
       }
     }
+    } finally { st._grBusy--; }
     for(const p of (st.order||[])){ const P = st.P[p]; if(!P || P.lost) continue; for(const L0 of (P.emblems||[])){ const L = L0.replace(/\.$/,''); let m;
       if((m = L.match(/^(.*?)creatures you control get ([+-]\d+)\/([+-]\d+)$/i))){ for(const oid of st.bf){ const o = st.C[oid]; if(o.ctl===p && isT(face(st,o),'creature') && qual(st,o,m[1])) add(oid,num(m[2]),num(m[3])); } }
       else if((m = L.match(/^(.+?) you control have ([a-z ,]+)$/i))){ const k = kwParse(m[2]); const alts = m[1].toLowerCase().replace(/,? and /g,', ').split(/,\s*/); if(k.length) for(const oid of st.bf){ const o = st.C[oid]; if(o.ctl===p && alts.some(a=>qual(st,o,a.replace(/s$/,'')))) add(oid,0,0,k); } }
@@ -535,7 +549,7 @@ const E = (() => {
     return st;
   }
   function newCard(id,d,own){ return {id,d,own,ctl:own,zone:null,tap:false,cnt:{},dmg:0,dt:false,since:0,tok:false,cmd:false,mod:{p:0,t:0},tmp:{p:0,t:0,kw:[]},kw:[],att:null,tf:false,fd:false,atk:null,blk:null,blocked:false,fsd:false,noUntap:false,lu:false,x:0}; }
-  function resetPerm(c){ Object.assign(c,{stealFrom:null,cast:null,goad:null,over:null,exl:false,level:1,_lf:null,noUntapOnce:false,myr:false,tap:false,cnt:{},dmg:0,dt:false,mod:{p:0,t:0},tmp:{p:0,t:0,kw:[]},kw:[],att:null,tf:false,fd:false,atk:null,blk:null,blocked:false,fsd:false,noUntap:false,lu:false,x:0,ctl:c.own}); }
+  function resetPerm(c){ Object.assign(c,{chosenType:null,chosenColor:null,cloneWait:false,stealFrom:null,cast:null,goad:null,over:null,exl:false,level:1,_lf:null,noUntapOnce:false,myr:false,tap:false,cnt:{},dmg:0,dt:false,mod:{p:0,t:0},tmp:{p:0,t:0,kw:[]},kw:[],att:null,tf:false,fd:false,atk:null,blk:null,blocked:false,fsd:false,noUntap:false,lu:false,x:0,ctl:c.own}); }
   const alive = st => st.order.filter(s=>!st.P[s].lost);
   function nextAlive(st,s){ const o = st.order; let i = o.indexOf(s); for(let k=0;k<o.length;k++){ i = (i+1)%o.length; if(!st.P[o[i]].lost) return o[i]; } return null; }
   const nm = (st,s) => st.P[s] ? st.P[s].name : '?';
@@ -636,9 +650,11 @@ const E = (() => {
     if(ETB_RE.some(re=>re.test(L))){ if(/enters tapped|enter (un)?tapped|reveal|pay 2 life|choose a creature type|additional \+1\/\+1 counter/i.test(L) && !/rad counters|If you do,/i.test(L)) return /unless (you control|you have two|it's your first|a player has 13)|^[^,]*enters tapped\.?( As it enters, choose a color(?: other than \w+)?\.)?$|enter (un)?tapped\.?$|reveal an? \w+ or \w+ card|pay 2 life|choose a creature type|^Each other (non-?\w+ )?creature you control enters with an additional/i.test(L);
       return /enters with (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+) [^ ]+ counters? on (it|him|her)(,? (for each time it was kicked|for each other .+? you control|where x is the total toughness of other creatures you control))?\.?$/i.test(L); }
     if(COST_RE.test(L)) return true;
+    if(CLONE_RE.test(L)) return true;
+    if(/^(?:\S+ enters tapped\. )?As (?:it|this \w+|[A-Z][^,]*?) enters, choose a color(?: other than \w+)?\.?$/i.test(L)) return true;
     if(/^(?:\w+ — )?This spell costs \{1\} less to cast for each (basic land type among lands you control|.+? you control|.*?cards? in your graveyard|opponent you have)\.?$/i.test(L) || /^This spell costs \{X\} less to cast, where X is the greatest (power|toughness) among creatures you control/i.test(L)) return true;
     if(/'s? (power and toughness are each|power is|toughness is) equal to (the number of )?(.*?cards? in (your|all) graveyards?|cards in your hand|your life total|.+? you control)\.?$/i.test(L)) return true;
-    return [/can't (attack or )?block\.?$/i, /can't attack\.?$/i, /^You have no maximum hand size/i, /can't be countered\.?$/i, /assigns combat damage equal to its toughness/i, /^If you would gain life, you gain twice that much life instead/i, /triggers an additional time\.?$/i, /your opponents can't cast spells during your turn/i, /^During your turn, your opponents can't cast spells/i, /attacks each (combat|turn) if able\.?$/i, /^As .+ enters, choose a number between/i, /^You may play an additional land on each of your turns/i, /^As long as you control another Elf, you may play an additional land/i, /counters would be put on a creature you control, (twice that many|that many plus one)/i, /put twice that many of each of those kinds of counters/i, /^If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead/i, /^If an effect would create one or more tokens under your control, it creates twice that many/i, /^You may cast (creature )?spells as though they had flash\.?$/i, /^Creatures can't attack you(?: or planeswalkers you control)? unless their controller pays \{\d+\} for each/i, /would die, exile it instead\.?$/i].some(re=>re.test(L)); }
+    return [/can't (attack or )?block\.?$/i, /can't attack\.?$/i, /^You have no maximum hand size/i, /can't be countered\.?$/i, /assigns combat damage equal to its toughness/i, /^If you would gain life, you gain twice that much life instead/i, /triggers an additional time\.?$/i, /your opponents can't cast spells during your turn/i, /^During your turn, your opponents can't cast spells/i, /attacks each (combat|turn) if able\.?$/i, /^As .+ enters, choose a number between/i, /^You may play (an|two) additional lands? on each of your turns/i, /doesn't untap during your untap step\.?$/i, /^As long as you control another Elf, you may play an additional land/i, /counters would be put on a creature you control, (twice that many|that many plus one)/i, /put twice that many of each of those kinds of counters/i, /^If you would draw a card except the first one you draw in each of your draw steps, draw two cards instead/i, /^If an effect would create one or more tokens under your control, it creates twice that many/i, /^You may cast (creature )?spells as though they had flash\.?$/i, /^Creatures can't attack you(?: or planeswalkers you control)? unless their controller pays \{\d+\} for each/i, /would die, exile it instead\.?$/i].some(re=>re.test(L)); }
   function etbTapped(st,c,L,f){ const s = c.ctl; let m;
     const S = selfRe(f);
     if(new RegExp('^'+S+' enters tapped\\.?( As it enters, choose a color(?: other than \\w+)?\\.)?$','i').test(L)) return true;
@@ -657,6 +673,9 @@ const E = (() => {
   function etbRepl(st,c,o){
     const f = face(st,c), s = c.ctl, S = selfRe(f);
     if(!o.tapped){ for(const L of lines(f)) if(etbTapped(st,c,L,f)){ c.tap = true; break; } }
+    for(const L of lines(f)){ const m = L.match(CLONE_RE); if(!m) continue; const q = PLUR(m[2]); const any = /battlefield/i.test(m[3]);
+      const cand = st.bf.filter(id=>id!==c.id && (any || st.C[id].ctl===s) && qual(st,st.C[id],q)); if(!cand.length) break;
+      c.cloneWait = true; st.pend.push({id:pid(st),k:'pick',s,owner:s,zone:'bf',any,q,n:1,up:true,dest:'clone',src:c.id,exc:m[4]||'',desc:`${f.name}: elige qué copiar (o ninguna)`}); break; }
     for(const L of lines(f)){ let m;
       if((m = L.match(new RegExp('^'+S+' enters with (a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\\d+) ([^ ]+) counters? on (?:it|him|her)(?:,? (for each time it was kicked|for each other (.+?) you control|where x is (.+)))?\\.?$','i')))){
         let n = /^x$/i.test(m[1]) ? (c.x||0) : (NUMS[m[1].toLowerCase()] || +m[1] || 0);
@@ -666,6 +685,7 @@ const E = (() => {
         if(n>0){ n = cntMod(st,c,m[2],n); c.cnt[m[2]] = (c.cnt[m[2]]||0) + n; log(st,s,`⚙ ${f.name} entra con ${n} contador(es) ${m[2]}`); }
       }
       if(/^As this land enters, you may pay 2 life\. If you don't, it enters tapped\.?$/i.test(L) && !o.tapped && !c.tap) st.pend.push({id:pid(st),k:'yesno',s,yes:'shock',card:c.id,desc:`¿Pagar 2 vidas para que ${f.name} entre enderezada?`});
+      if(new RegExp('^(?:'+S+' enters tapped\\. )?As (?:it|'+S+'|this aura) enters, choose a color(?: other than \\w+)?\\.?$','i').test(L)) st.pend.push({id:pid(st),k:'askcolor',s,card:c.id,desc:`${f.name}: elige un color`});
       if(new RegExp('^As '+S+' enters, choose a creature type\\.?$','i').test(L)){ const types = new Set(); for(const id of [...st.bf, ...st.P[s].hand, ...st.P[s].gy, ...st.P[s].lib]){ const x = st.C[id]; if(!x || (x.own!==s && x.ctl!==s)) continue; const tl = face(st,x).type||''; if(!/creature|kindred|tribal/i.test(tl)) continue; const mm = tl.split(/ — /)[1]; if(mm) mm.split(/\s+/).forEach(w=>w && types.add(w)); }
         st.pend.push({id:pid(st),k:'asktype',s,opts:[...types].sort(),card:c.id}); }
     }
@@ -676,7 +696,9 @@ const E = (() => {
     } }
     inv(st);
   }
-  function etbTrig(st,c){ const prevE = st._etbC; st._etbC = c.id; try{ etbTrig0(st,c); } finally { st._etbC = prevE; } }
+  const CLONE_RE = /^You may have (?:this creature|this artifact|this permanent|~|[A-Z][^,]*?) enter as a copy of (a|an|any) (.+?) (you control|on the battlefield)(?:, except (.+?))?\.?$/i;
+  function cloneFace(st,c,T,exc){ const tf = Object.assign({}, face(st,T)); let m; if(exc){ if((m = exc.match(/it's an? (.+?) in addition to its other types/i))){ tf.type = /—/.test(tf.type) ? tf.type+' '+m[1] : tf.type+' — '+m[1]; } if(/isn't legendary/i.test(exc)) tf.type = tf.type.replace(/Legendary /,''); if((m = exc.match(/it has (.+)$/i))){ const k = kwParse(m[1]); if(k.length) tf.kw = (tf.kw||[]).concat(k); } } return tf; }
+  function etbTrig(st,c){ if(c.cloneWait) return; const prevE = st._etbC; st._etbC = c.id; try{ etbTrig0(st,c); } finally { st._etbC = prevE; } }
   function etbTrig0(st,c){
     const f = face(st,c);
     { const m = String(f.text||'').match(new RegExp('As '+selfRe(f)+' enters, choose a number between (\\d+) and (\\d+)','i')); if(m) st.pend.push({id:pid(st), k:'asknum', s:c.ctl, min:+m[1], max:+m[2], card:c.id, desc:`${f.name}: elige un número entre ${m[1]} y ${m[2]}`}); }
@@ -1423,7 +1445,7 @@ const E = (() => {
     if(pk.zone==='top') return P.lib.slice(0,pk.look||0).filter(ok);
     if(pk.zone==='hand') return P.hand.filter(ok);
     if(pk.zone==='gy') return P.gy.filter(ok);
-    if(pk.zone==='bf') return st.bf.filter(id=>st.C[id].ctl===p && ok(id) && !(pk.other && id===pk.src));
+    if(pk.zone==='bf') return st.bf.filter(id=>(pk.any || st.C[id].ctl===p) && ok(id) && !(pk.other && id===pk.src) && !(pk.dest==='clone' && id===pk.src));
     if(pk.zone==='gyof') return st.P[pk.owner].gy.filter(ok);
     if(pk.zone==='handbf') return [...P.hand.filter(ok), ...st.bf.filter(id=>st.C[id].ctl===p && ok(id))];
     if(pk.zone==='drawn') return P.hand.filter(id=>st.C[id].drawnTurn===st.turn);
@@ -1577,7 +1599,7 @@ const E = (() => {
         case 'pick': {
           const who = stp.who==='target' ? (r && r.p!=null ? [r.p] : []) : stp.who==='last' ? (last ? [last.ctl] : []) : stp.who==='nextopp' ? [nextAlive(st,s)].filter(x=>x!=null && x!==s) : players(stp.who);
           for(const p of who){
-            const pk = {owner:s, other:!!stp.other, src:ctx.src||null, zone:stp.zone, q:sub(stp.q), n:stp.n==='x' ? XX : (typeof stp.n==='number' ? stp.n : nOf(stp.n,XX)), up:!!stp.up, dest:stp.dest, rest:stp.rest||null, look:stp.look!=null ? nOf(stp.look,XX) : null, pertype:!!stp.pertype, maxPow:stp.maxPow||null, mvMax:stp.mvMax!=null?stp.mvMax:null, rest:stp.rest||null, perOwner:!!stp.perOwner, ids:stp.zone==='milled' ? lastMilled.slice() : (stp.zone==='evids' || stp.zone==='evbf') ? ((ctx.ev && ctx.ev.ids)||[]).slice() : undefined, shuffle:!!stp.shuffle, reveal:!!stp.reveal, desc:stp.desc||'Elige', basic:!!stp.basic, cnt:stp.cnt==='x' ? XX : (stp.cnt||1), tap:!!stp.tap};
+            const pk = {owner:s, any:!!stp.any, other:!!stp.other, src:ctx.src||null, zone:stp.zone, q:sub(stp.q), n:stp.n==='x' ? XX : (typeof stp.n==='number' ? stp.n : nOf(stp.n,XX)), up:!!stp.up, dest:stp.dest, rest:stp.rest||null, look:stp.look!=null ? nOf(stp.look,XX) : null, pertype:!!stp.pertype, maxPow:stp.maxPow||null, mvMax:stp.mvMax!=null?stp.mvMax:null, rest:stp.rest||null, perOwner:!!stp.perOwner, ids:stp.zone==='milled' ? lastMilled.slice() : (stp.zone==='evids' || stp.zone==='evbf') ? ((ctx.ev && ctx.ev.ids)||[]).slice() : undefined, shuffle:!!stp.shuffle, reveal:!!stp.reveal, desc:stp.desc||'Elige', basic:!!stp.basic, cnt:stp.cnt==='x' ? XX : (stp.cnt||1), tap:!!stp.tap};
             const cand = pickCands(st,p,pk);
             if(!cand.length && pk.zone!=='top'){ if(pk.shuffle) shuffle(st.P[p].lib, rng(st.seq+':pk:'+p)); D(`${nm(st,p)}: no hay cartas válidas (${pk.desc})`); continue; }
             const k = pl.steps.indexOf(stp0); const restSteps = pl.steps.slice(k+1);
@@ -1766,7 +1788,7 @@ const E = (() => {
       case 'untap':
         P.turnStart = st.turn; P.lands = 0;
         for(const gid of st.bf){ const gc = st.C[gid]; if(gc.goad && gc.goad.by===A) gc.goad = null; }
-        for(const id of st.bf){ const c = st.C[id]; if(c.ctl===A){ if(!c.noUntap && !c.noUntapOnce) c.tap = false; c.noUntapOnce = false; c.lu = false; } }
+        for(const id of st.bf){ const c = st.C[id]; if(c.ctl===A){ if(!c.noUntap && !c.noUntapOnce && !selfLine(face(st,c),"doesn't untap during your untap step\\.?$")) c.tap = false; c.noUntapOnce = false; c.lu = false; } }
         return enterStep(st,'upkeep');
       case 'upkeep': phaseTrig(st,'upkeep'); if(st.drawLater && st.drawLater.length){ const due = st.drawLater.filter(d=>d.turn<st.turn); st.drawLater = st.drawLater.filter(d=>d.turn>=st.turn); for(const d of due) if(!st.P[d.p].lost){ draw(st,d.p,d.n); log(st,d.p,`⚙ ${nm(st,d.p)} roba ${d.n} (efecto retrasado)`); } } break;
       case 'draw': draw(st,A,1); phaseTrig(st,'draw'); break;
@@ -1873,7 +1895,7 @@ const E = (() => {
     const toGy = [];
     for(const id of st.bf){
       const c = st.C[id]; const f = face(st,c);
-      if(isT(f,'creature')){
+      if(isT(f,'creature') && !c.cloneWait){
         const t = tough(st,c);
         if(t<=0) toGy.push([id,'resistencia 0']);
         else if(!hasKw(st,c,'indestructible') && (c.dmg>=t || (c.dt && c.dmg>0))) toGy.push([id,'daño letal']);
@@ -2133,6 +2155,7 @@ const E = (() => {
     st.passed = []; st.prio = s;
     log(st,s,`${P.name} lanza ${f.name}${from==='cz'?' desde la zona de mando':from!=='hand'?' desde '+ZN[from]:''}${X?` (X=${X})`:''}${kick?` con estímulo${kick>1?' ×'+kick:''}`:''}${gift!=null?` prometiendo un regalo a ${st.P[gift].name}`:''}${a.pay==='free'?' ✋ sin pagar coste':` pagando ${costStr(cost)}`}${a.tgt?` → ${cn(st,a.tgt)}`:''}`, a.pay==='free');
     castTrig(st,c,s,from);
+    if(!isT(f,'creature')) for(const id of st.bf){ const q = st.C[id]; if(q.ctl===s && isT(face(st,q),'creature') && hasKw(st,q,'prowess')){ q.tmp.p++; q.tmp.t++; } }
     if(doCopy){ P.copyNext = null; const cid = 't'+(++st.nid); const cc = st.C[cid] = newCard(cid,c.d,s); cc.tok = true; cc.zone = 'stack'; st.stack.push({sid:pid(st),k:'spell',card:cid,s,x:X,tgt:a.tgt||null,side,tg:tgs,modes,copy:true,cast:{from:'copy',spent:{},free:true}}); log(st,s,`⚙ Copia ${f.name} (mismos objetivos)`); }
     if(pf && pf.exileAfter){ const so = st.stack.find(o=>o.card===c.id); if(so) so.exileAfter = true; }
     for(const id0 of Object.keys(st.C)){ if(st.C[id0].castFreeGy) st.C[id0].castFreeGy = false; }
@@ -2146,7 +2169,7 @@ const E = (() => {
     const d = st.defs[c.d]; const side = a.side===1 && d.back ? 1 : 0; const f = side ? Object.assign({},d,d.back) : d;
     if(!isT(f,'land')) return 'No es una tierra';
     if(!sorcerySpeed(st,s)) return 'Solo puedes jugar tierras en tu fase principal con la pila vacía';
-    const xDrops = st.bf.filter(id=>{ const o = st.C[id]; return o.ctl===a.s && !o.fd && lines(face(st,o)).some(L=>/^You may play an additional land on each of your turns\.?$/i.test(L) || (/^As long as you control another Elf, you may play an additional land on each of your turns/i.test(L) && st.bf.some(x=>x!==id && st.C[x].ctl===a.s && isT(face(st,st.C[x]),'elf')))); }).length;
+    const xDrops = st.bf.filter(id=>{ const o = st.C[id]; return o.ctl===a.s && !o.fd && lines(face(st,o)).some(L=>/^You may play two additional lands on each of your turns\.?$/i.test(L)); }).length*2 + st.bf.filter(id=>{ const o = st.C[id]; return o.ctl===a.s && !o.fd && lines(face(st,o)).some(L=>/^You may play an additional land on each of your turns\.?$/i.test(L) || (/^As long as you control another Elf, you may play an additional land on each of your turns/i.test(L) && st.bf.some(x=>x!==id && st.C[x].ctl===a.s && isT(face(st,st.C[x]),'elf')))); }).length;
     if(P.lands>=P.drops+xDrops+((P.landBonus && P.landBonus.turn===st.turn) ? P.landBonus.n : 0)) return 'Ya has jugado todas tus tierras de este turno';
     P.lands++; move(st,c.id,'bf',{ctl:s,tf:side===1});
     log(st,s,`${P.name} juega ${f.name}`);
@@ -2340,6 +2363,7 @@ const E = (() => {
       if(p.dest==='libtop'){ P.lib = P.lib.filter(x=>!ids.includes(x)); if(p.shuffle) shuffle(P.lib, rng(a.id)); P.lib.unshift(...ids); }
       else if(p.dest==='copytok'){ for(const id of ids){ const C = st.C[id]; for(let q=0;q<(p.cnt||1);q++){ const nid = 't'+(++st.nid); const t = st.C[nid] = newCard(nid,C.d,p.s); t.tok = true; t.zone = 'lib'; t.tf = C.tf; move(st,nid,'bf',{ctl:p.s, tapped:!!p.tap}); } } }
       else if(p.dest==='keep'){ }
+      else if(p.dest==='clone'){ const C = st.C[p.src]; if(C){ C.cloneWait = false; if(ids[0] && C.zone==='bf'){ C.over = cloneFace(st,C,st.C[ids[0]],p.exc); inv(st); const cf = C.over; if(isT(cf,'planeswalker')) C.cnt.loyalty = num(cf.loy); log(st,p.s,`${face0(st,C).name||'La carta'} entra como copia de ${cn(st,ids[0])}`); } if(C.zone==='bf'){ etbRepl(st,C,{tapped:C.tap}); etbTrig(st,C); } } }
       else if(p.dest==='ringbearer'){ if(ids[0]) setRB(st,p.s,ids[0]); }
       else if(p.dest==='flicker'){ for(const id of ids){ const c = st.C[id]; const own = c.own; move(st,id,'ex'); move(st,id,'bf',{ctl:own}); } log(st,p.s,`⚙ ${ids.length} permanente(s) parpadean`); }
       else if(p.dest==='quickling'){ if(ids.length) move(st,ids[0],'hand'); else if(p.src && st.C[p.src] && st.C[p.src].zone==='bf'){ move(st,p.src,'gy'); log(st,p.s,`${nm(st,p.s)} sacrifica ${cn(st,p.src)}`); } }
@@ -2400,7 +2424,7 @@ const E = (() => {
       st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} no lanza ${p.ids.map(id=>cn(st,id)).join(', ')}`);
       if(p.bottom) for(const id of p.ids){ const c = st.C[id]; if(c && c.zone==='ex'){ const E0 = st.P[c.own].ex; E0.splice(E0.indexOf(id),1); c.zone = 'lib'; st.P[c.own].lib.push(id); } }
     } else if(p.k==='askcolor'){
-      if(!['W','U','B','R','G'].includes(a.v)) return 'Elige un color'; st.pend.splice(i,1); st.P[a.s].pool[a.v]++; log(st,a.s,`${nm(st,a.s)} añade {${a.v}}`);
+      if(!['W','U','B','R','G'].includes(a.v)) return 'Elige un color'; st.pend.splice(i,1); if(p.card){ const cc = st.C[p.card]; if(cc) cc.chosenColor = a.v; log(st,a.s,`${nm(st,a.s)} elige el color {${a.v}}`); return; } st.P[a.s].pool[a.v]++; log(st,a.s,`${nm(st,a.s)} añade {${a.v}}`);
     } else if(p.k==='scry'){
       if(p.order && ((a.bot||[]).length || (a.gy||[]).length)) return 'Solo puedes reordenarlas arriba';
       const P = st.P[a.s]; const top = a.top||[], bot = a.bot||[], gy = p.surveil ? (a.gy||[]) : [], n = top.length+bot.length+gy.length; const cur = P.lib.slice(0,n);
@@ -3569,7 +3593,7 @@ const Game = {
       if(p.k==='pickcol') out.push(`<div class="prompt"><b>Elige un color</b><span class="grow"></span>${['W','U','B','R','G'].map(c=>`<button class="btn sm" data-g="pickcol" data-pid="${p.id}" data-v="${c}"><span class="pip ${c}">${c}</span></button>`).join('')}</div>`);
       if(p.k==='divide') out.push(`<div class="prompt"><b>${h(p.desc)}</b><span class="grow"></span><button class="btn pri" data-g="divide" data-pid="${p.id}">Repartir</button></div>`);
       if(p.k==='castfree') out.push(`<div class="prompt"><b>${h(p.desc)}</b><span class="grow"></span>${p.ids.filter(id=>st.C[id] && ['hand','gy','ex'].includes(st.C[id].zone)).slice(0,10).map(id=>`<button class="btn sm pri" data-g="castfree" data-pid="${p.id}" data-id="${h(id)}">Lanzar ${h(this.face(id).name)}</button>`).join('')}<button class="btn sm" data-g="castfreeno" data-pid="${p.id}">No lanzar</button></div>`);
-      if(p.k==='askcolor') out.push(`<div class="prompt"><b>Elige el color del maná</b><span class="grow"></span>${['W','U','B','R','G'].map(c=>`<button class="btn sm" data-g="askcolor" data-pid="${p.id}" data-v="${c}"><span class="pip ${c}">${c}</span></button>`).join('')}</div>`);
+      if(p.k==='askcolor') out.push(`<div class="prompt"><b>${h(p.card ? p.desc : 'Elige el color del maná')}</b><span class="grow"></span>${['W','U','B','R','G'].map(c=>`<button class="btn sm" data-g="askcolor" data-pid="${p.id}" data-v="${c}"><span class="pip ${c}">${c}</span></button>`).join('')}</div>`);
       if(p.k==='scry') out.push(`<div class="prompt"><b>${p.surveil?'Vigila':'Adivina'} ${p.n}</b><span class="grow"></span><button class="btn pri" data-g="scry" data-pid="${p.id}">Mirar cartas</button></div>`);
       if(p.k==='cz') out.push(`<div class="prompt"><b>¿Mandar ${h(this.face(p.card).name)} a la zona de mando?</b><span class="small">(iba a ${E.ZN[p.from]})</span><span class="grow"></span><button class="btn" data-g="cz" data-pid="${p.id}" data-v="0">No</button><button class="btn pri" data-g="cz" data-pid="${p.id}" data-v="1">Sí</button></div>`);
     }
@@ -4021,7 +4045,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
-             <li><b>Habilidades estáticas:</b> bonificaciones a tus criaturas (por tipo, tipo elegido, fichas, legendarias, con contadores…) y «mientras…» con su condición; tierras que entran giradas o no (checklands, fastlands, shocks preguntan si pagas 2 vidas, las que muestran carta); «entra con N contadores»; reducciones y aumentos de coste; vida doble, robo doble, fichas dobles, contadores extra; tierra adicional, destello para todo, Prisión fantasmal (pagas al atacar), «ataca si puede» y disparos que se repiten.</li>
+             <li><b>Habilidades estáticas:</b> bonificaciones a tus criaturas (por tipo, tipo elegido, fichas, legendarias, con contadores…) y «mientras…» con su condición; tierras que entran giradas o no (checklands, fastlands, shocks preguntan si pagas 2 vidas, las que muestran carta); «entra con N contadores»; reducciones y aumentos de coste; vida doble, robo doble, fichas dobles, contadores extra; habilidades entre comillas que se conceden («tus criaturas tienen «{T}: añade…»»), clones (eliges qué copiar al entrar), dioses de Theros según devoción, tipo y color elegidos, prowess; tierra adicional, destello para todo, Prisión fantasmal (pagas al atacar), «ataca si puede» y disparos que se repiten.</li>
              <li><b>El Anillo te tienta:</b> sube el nivel (💍 junto a tu vida), eliges Portador y se aplican sus 4 habilidades: no la bloquean criaturas con más fuerza, al atacar robas y descartas, quien la bloquea sacrifica esa criatura al final del combate, y al dañar a un jugador cada oponente pierde 3. También Earthbend, Adapt, Spree/Tiered y copiar hechizos.</li>
            </ul></li>
          <li><b>Manual (✋):</b> lo que tiene condiciones raras, cambia reglas o el motor no entiende; el aviso de resolución te dice qué falta. Para fichas o copias a mano usa «Crear fichas».</li></ul>`);
