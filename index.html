@@ -713,11 +713,13 @@ const E = (() => {
         else if(m[5]){ if(/total toughness of other creatures you control/i.test(m[5])) n = st.bf.filter(id=>id!==c.id && st.C[id].ctl===s && isT(face(st,st.C[id]),'creature')).reduce((a,id)=>a+Math.max(0,tough(st,st.C[id])),0); else n = 0; }
         if(n>0){ n = cntMod(st,c,m[2],n); c.cnt[m[2]] = (c.cnt[m[2]]||0) + n; log(st,s,`⚙ ${f.name} entra con ${n} contador(es) ${m[2]}`); }
       }
+      { const gm = L.match(/^Graft (\d+)/i); if(gm){ const n = cntMod(st,c,'+1/+1',+gm[1]); c.cnt['+1/+1'] = (c.cnt['+1/+1']||0)+n; log(st,s,`⚙ ${f.name} entra con ${n} contador(es) +1/+1 (injertar)`); } }
       if(/^As this land enters, you may pay 2 life\. If you don't, it enters tapped\.?$/i.test(L) && !o.tapped && !c.tap) st.pend.push({id:pid(st),k:'yesno',s,yes:'shock',card:c.id,desc:`¿Pagar 2 vidas para que ${f.name} entre enderezada?`});
       if(new RegExp('^(?:'+S+' enters tapped\\. )?As (?:it|'+S+'|this aura) enters, choose a color(?: other than \\w+)?\\.?$','i').test(L)) st.pend.push({id:pid(st),k:'askcolor',s,card:c.id,desc:`${f.name}: elige un color`});
       if(new RegExp('^As '+S+' enters, choose a creature type\\.?$','i').test(L)){ const types = new Set(); for(const id of [...st.bf, ...st.P[s].hand, ...st.P[s].gy, ...st.P[s].lib]){ const x = st.C[id]; if(!x || (x.own!==s && x.ctl!==s)) continue; const tl = face(st,x).type||''; if(!/creature|kindred|tribal/i.test(tl)) continue; const mm = tl.split(/ — /)[1]; if(mm) mm.split(/\s+/).forEach(w=>w && types.add(w)); }
         st.pend.push({id:pid(st),k:'asktype',s,opts:[...types].sort(),card:c.id}); }
     }
+    if(isT(f,'creature')) for(const id of st.bf){ const G = st.C[id]; if(id===c.id || G.fd || !(G.cnt['+1/+1']>0)) continue; if(lines(face(st,G)).some(L=>/^Graft \d+/i.test(L))) st.pend.push({id:pid(st),k:'yesno',s:G.ctl,yes:'graft',from:G.id,to:c.id,desc:`¿Mover un contador +1/+1 de ${face(st,G).name} a ${f.name}? (injertar)`}); }
     for(const id of st.bf){ const P = st.C[id]; if(P.fd || id===c.id) continue; for(const L of lines(face(st,P))){ let m;
       if((m = L.match(/^(Creatures|Artifacts|Lands|Permanents) your opponents control enter tapped\.?$/i)) && P.ctl!==s && isT(f, m[1].toLowerCase().replace(/s$/,'')) && m[1]!=='Permanents' || (m && m[1]==='Permanents' && P.ctl!==s)) c.tap = true;
       if((m = L.match(/^(Lands|Creatures) you control enter untapped\.?$/i)) && P.ctl===s && isT(f, m[1].toLowerCase().replace(/s$/,''))) c.tap = !!o.tapped;
@@ -1774,7 +1776,6 @@ const E = (() => {
   cx('elven1', /^scry 3, then you may reveal the top card of your library$/i, [], ()=>[{op:'scry', n:'3'},{op:'cx', id:'elven2run', tis:[], m:[]}]);
   CXR.elven2run = (z)=>{ const p = [...z.st.pend].reverse().find(x=>x.k==='scry' && x.s===z.s); if(p){ p.after = 'elven'; return; } const id = z.st.P[z.s].lib[0]; if(id && isT(face(z.st,z.st.C[id]),'creature')) draw(z.st,z.s,1); };
   cx('elven2', /^if a creature card is revealed this way, draw a card$/i, [], ()=>{});
-  cx('forgotten', /^you may move any number of \+1\/\+1 counters from this creature onto other creatures$/i, [], ()=>{});
   cx('hedge', /^put them onto the battlefield tapped$/i, [], (z)=>{ for(const id of (z.ctx.ev && z.ctx.ev.ids) || []){ const c = z.st.C[id]; if(c && c.zone==='gy' && isT(face(z.st,c),'land')) move(z.st,id,'bf',{ctl:z.s, tapped:true}); } });
   cx('jetrebel', /^you may put a creature card with mana value (\d+) or less from among them onto the battlefield tapped and attacking$/i, [], (z)=>[{op:'pick', zone:'top', look:7, who:'you', q:'creature', n:1, up:true, mvMax:+z.m[1], dest:'bft', rest:'bottom', desc:'Pon una criatura atacando'}]);
   cx('jetrebel2', /^put the rest on the bottom of your library in a random order$/i, [], ()=>{});
@@ -1845,6 +1846,10 @@ const E = (() => {
   cx('otterball', /^if this spell was cast from anywhere other than your hand, put a \+1\/\+1 counter on that creature$/i, [], (z)=>{ if(z.ctx.cast && z.ctx.cast.from!=='hand' && z.LC){ z.LC.cnt['+1/+1'] = (z.LC.cnt['+1/+1']||0)+1; inv(z.st); } }, {last:true});
   cx('satyr', /^put the rest into your graveyard$/i, [], (z)=>{ const p = [...z.st.pend].reverse().find(x=>x.k==='pick' && x.s===z.s && x.zone==='top'); if(p) p.rest = 'gy'; });
   cx('subterfuge', /^target creature gains flying and "whenever this creature deals combat damage to a player, draw that many cards" until end of turn$/i, [{k:'perm', q:'creature'}], (z)=>{ const C = z.C[0]; if(C){ C.tmp.kw.push('flying'); inv(z.st); z.D(`${face(z.st,C).name} gana vuelo`); } });
+  cx('distribute', /^distribute (\w+) ([+-]1\/[+-]1|[a-z]+) counters among (one, two, or three|one or two|any number of|up to (?:two|three|four|five)) target (creatures?|permanents?)( you control)?$/i, (m)=>{ const n = /^x$/i.test(m[1]) ? 5 : Math.max(1,nOf(m[1])); const k = /three/i.test(m[3]) ? 3 : /one or two/i.test(m[3]) ? 2 : Math.min(n, 5); const q = /creature/i.test(m[4]) ? 'creature' : ''; const out = []; for(let i=0;i<k;i++) out.push({k:'perm', q, ctl:m[5]?'you':undefined, up:i>0}); return out; }, (z)=>{ const refs = z.R.filter(r=>r && r.c && z.st.C[r.c] && z.st.C[r.c].zone==='bf'); const n = /^x$/i.test(z.m[1]) ? z.X : nOf(z.m[1]); const kind = z.m[2].toLowerCase(); if(!refs.length || !n) return; if(refs.length===1){ const C = z.st.C[refs[0].c]; const k = cntMod(z.st,C,kind,n); C.cnt[kind] = (C.cnt[kind]||0)+k; if(kind==='+1/+1') counterTrig(z.st,C.ctl,kind,k,C.id); inv(z.st); z.D(`${k} contador(es) ${kind} en ${face(z.st,C).name}`); return; } z.st.pend.push({id:pid(z.st),k:'divide',s:z.s,n,refs,cnt:kind,min:1,desc:`Reparte ${n} contador(es) ${kind}`}); z.D(`Reparte ${n} contadores entre ${refs.length} objetivos`); });
+  cx('moveany', /^you may move any number of ([+-]1\/[+-]1|[a-z]+) counters from (?:this creature|~) onto other creatures$/i, [], (z)=>{ const kind = z.m[1].toLowerCase(); const n = z.src ? (z.src.cnt[kind]||0) : 0; if(!n) return; const refs = z.st.bf.filter(id=>id!==z.src.id && isT(face(z.st,z.st.C[id]),'creature')).map(id=>({c:id})); if(!refs.length) return; z.st.pend.push({id:pid(z.st),k:'divide',s:z.s,n,refs,cnt:kind,min:0,upTo:true,fromSrc:z.src.id,desc:`Mueve hasta ${n} contador(es) ${kind} de ${face(z.st,z.src).name}`}); });
+  cx('movecnt2', /^move a counter from target permanent you control onto a second target permanent$/i, [{k:'perm', q:'', ctl:'you'},{k:'perm', q:''}], (z)=>{ const A = z.C[0], B = z.C[1]; if(!A || !B) return; const kinds = Object.keys(A.cnt||{}).filter(k=>A.cnt[k]>0); if(!kinds.length) return; const k = kinds.includes('+1/+1') ? '+1/+1' : kinds[0]; A.cnt[k]--; B.cnt[k] = (B.cnt[k]||0)+1; inv(z.st); z.D(`Mueve un contador ${k} de ${face(z.st,A).name} a ${face(z.st,B).name}`); });
+  cx('moveone', /^(?:you may )?move an? ([+-]1\/[+-]1|[a-z]+) counter from (?:this creature|~) onto (target creature|it|that creature)$/i, (m)=>/^target/i.test(m[2]) ? [{k:'perm', q:'creature'}] : [], (z)=>{ const kind = z.m[1].toLowerCase(); const B = /^target/i.test(z.m[2]) ? z.C[0] : (z.ctx.ev && z.st.C[z.ctx.ev.c]); if(!z.src || !B || !(z.src.cnt[kind]>0)) return; z.src.cnt[kind]--; B.cnt[kind] = (B.cnt[kind]||0)+1; inv(z.st); z.D(`Mueve un contador ${kind} a ${face(z.st,B).name}`); });
 
   function runPlan(st,s,pl,tg,ctx){
     const done = []; tg = Array.isArray(tg) ? tg : []; let tuck7 = false, XX2 = null, clashWon = null;
@@ -2814,6 +2819,7 @@ const E = (() => {
       const r2 = runPlan(st,a.s,{steps:p.rest||[],needs:p.needs||[],manual:[]},p.tg,p.ctx||{}); if(st.lastRes && st.lastRes.done) st.lastRes.done = st.lastRes.done.concat(r2.done);
     } else if(p.k==='yesno'){
       st.pend.splice(i,1); const yes = a.v==='yes';
+      if(p.yes==='graft'){ const F0 = st.C[p.from], T0 = st.C[p.to]; if(yes && F0 && T0 && F0.zone==='bf' && T0.zone==='bf' && F0.cnt['+1/+1']>0){ F0.cnt['+1/+1']--; T0.cnt['+1/+1'] = (T0.cnt['+1/+1']||0)+1; inv(st); log(st,a.s,`${face(st,F0).name} mueve un contador +1/+1 a ${face(st,T0).name}`); } return; }
       if(p.yes==='shock'){ const cc = st.C[p.card]; if(yes){ st.P[a.s].life -= 2; log(st,a.s,`${nm(st,a.s)} paga 2 vidas: ${cn(st,p.card)} entra enderezada`); } else if(cc){ cc.tap = true; log(st,a.s,`${cn(st,p.card)} entra girada`); } return; }
       if(p.yes==='dakramill'){ if(yes){ for(const id of p.ids) if(st.C[id] && st.C[id].zone==='lib') move(st,id,'gy'); log(st,a.s,`${nm(st,a.s)} pone las cartas reveladas en los cementerios`); } else { for(const q of alive(st)) draw(st,q,1); log(st,a.s,'Cada jugador roba una carta'); } }
     } else if(p.k==='asknum'){
@@ -2839,7 +2845,10 @@ const E = (() => {
       if(!['W','U','B','R','G'].includes(a.v)) return 'Elige un color'; st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} elige el color ${({W:'blanco',U:'azul',B:'negro',R:'rojo',G:'verde'})[a.v]}`);
       const r2 = runPlan(st,p.cs,{steps:p.rest||[],needs:p.needs||[],manual:[]},p.tg,Object.assign({},p.ctx||{},{color:a.v})); if(st.lastRes && st.lastRes.done) st.lastRes.done = st.lastRes.done.concat(r2.done);
     } else if(p.k==='divide'){
-      const v = Array.isArray(a.v) ? a.v.map(x=>Math.floor(+x||0)) : []; if(v.length!==p.refs.length || v.some(x=>x<1) || v.reduce((x,y)=>x+y,0)!==p.n) return `Reparte ${p.n} de daño, al menos 1 a cada objetivo`;
+      const v = Array.isArray(a.v) ? a.v.map(x=>Math.floor(+x||0)) : []; const mn = p.min!=null ? p.min : 1; const sm = v.reduce((x,y)=>x+y,0);
+      if(v.length!==p.refs.length || v.some(x=>x<mn) || (p.upTo ? sm>p.n : sm!==p.n)) return p.cnt ? (p.upTo ? `Reparte como mucho ${p.n} contador(es)` : `Reparte ${p.n} contador(es), al menos ${mn} a cada objetivo`) : `Reparte ${p.n} de daño, al menos 1 a cada objetivo`;
+      if(p.cnt){ st.pend.splice(i,1); const S0 = p.fromSrc && st.C[p.fromSrc]; if(S0) S0.cnt[p.cnt] = Math.max(0,(S0.cnt[p.cnt]||0) - sm);
+        p.refs.forEach((r,k)=>{ const c = st.C[r.c]; if(!c || c.zone!=='bf' || !v[k]) return; const add = S0 ? v[k] : cntMod(st,c,p.cnt,v[k]); c.cnt[p.cnt] = (c.cnt[p.cnt]||0) + add; if(p.cnt==='+1/+1') counterTrig(st,c.ctl,p.cnt,add,c.id); log(st,a.s,`⚙ ${add} contador(es) ${p.cnt} en ${cn(st,c.id)}`); }); inv(st); return; }
       st.pend.splice(i,1); const src = p.src && st.C[p.src];
       p.refs.forEach((r,k)=>{ if(r.p!=null){ st.P[r.p].life -= v[k]; log(st,a.s,`⚙ ${v[k]} de daño a ${nm(st,r.p)}`); } else { const c = st.C[r.c]; if(c && c.zone==='bf'){ if(isT(face(st,c),'planeswalker')) c.cnt.loyalty = (c.cnt.loyalty||0) - v[k]; else { c.dmg += v[k]; if(src && hasKw(st,src,'deathtouch')) c.dt = true; } log(st,a.s,`⚙ ${v[k]} de daño a ${cn(st,c.id)}`); } } });
     } else if(p.k==='castfree'){
@@ -4124,15 +4133,15 @@ const Game = {
         if(a==='ok'){ const v = sel.map((x,i)=>x==null?null:{i,p:x}).filter(Boolean); if(self.send({k:'choose',pid:p.id,v})) Sheet.close(); } }});
   },
   divideSheet(p){
-    const self = this; const v = p.refs.map(()=>1); let left = p.n - v.length; if(left>0) v[0] += left;
+    const self = this; const mn = p.min!=null ? p.min : 1; const v = p.refs.map(()=>mn); let left = p.upTo ? 0 : p.n - v.reduce((a,b)=>a+b,0); if(left>0) v[0] += left;
     Sheet.open(()=>{ const sum = v.reduce((a,b)=>a+b,0);
       return `<div class="hd"><h3>${h(p.desc)}</h3><button class="btn sm" data-close>✕</button></div>
-        <p class="small mute">Al menos 1 a cada objetivo (${sum}/${p.n})</p>
+        <p class="small mute">${p.upTo ? `Como mucho ${p.n}` : mn ? 'Al menos '+mn+' a cada objetivo' : ''} (${sum}/${p.n})</p>
         ${p.refs.map((r,k)=>`<div class="row" style="align-items:center;gap:8px;margin:6px 0"><span class="grow">${h(self.refLabel(r))}</span><button class="btn sm" data-a="dec" data-k="${k}">−</button><b style="min-width:24px;text-align:center">${v[k]}</b><button class="btn sm" data-a="inc" data-k="${k}">+</button></div>`).join('')}
-        <div class="row" style="margin-top:12px"><button class="btn pri" data-a="ok" ${sum===p.n?'':'disabled'}>Confirmar</button></div>`; },
+        <div class="row" style="margin-top:12px"><button class="btn pri" data-a="ok" ${(p.upTo ? sum<=p.n : sum===p.n)?'':'disabled'}>Confirmar</button></div>`; },
       {act:(a,b,ev)=>{ const k = +(b.dataset.k||0);
-        if(a==='inc'){ ev.stopPropagation(); v[k]++; Sheet.draw(); }
-        if(a==='dec'){ ev.stopPropagation(); if(v[k]>1) v[k]--; Sheet.draw(); }
+        if(a==='inc'){ ev.stopPropagation(); if(!p.upTo || v.reduce((x,y)=>x+y,0)<p.n) v[k]++; Sheet.draw(); }
+        if(a==='dec'){ ev.stopPropagation(); if(v[k]>mn) v[k]--; Sheet.draw(); }
         if(a==='ok'){ if(self.send({k:'choose',pid:p.id,v:v.slice()})) Sheet.close(); } }});
   },
   pickSheet(p){
@@ -4479,6 +4488,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+             <li><b>Repartir y mover contadores:</b> «reparte N contadores entre objetivos» abre una ventana con +/− por criatura; Forgotten Ancient mueve los que quieras a otras criaturas; Injertar (Graft) entra con sus contadores y pregunta si mueves uno a cada criatura que entra; Nesting Grounds mueve un contador entre permanentes.</li>
              <li><b>Efectos de cartas concretas:</b> más de 200 cartas con reglas propias ya se resuelven solas (exiliar «hasta que se vaya», regenerar, «si muere este turno, exíliala», volver al campo al morir, combate adicional, jugar cartas exiliadas este turno, preparar (plot), buscar en biblioteca y/o cementerio, condiciones de victoria, etc.).</li>
              <li><b>Vehículos y animar:</b> Tripular N (eliges criaturas con fuerza suficiente), «se convierte en criatura hasta el final del turno» para tierras, artefactos y vehículos. También bonificaciones de grupo con condición («con vuelo», «con fuerza 4 o más», «Árboles y Bosques»), «+1/+0 por cada…», doblar fuerza o contadores, contadores de habilidad (dañar dos veces, indestructible…), quitar todos los contadores y contrarrestar si es de un color.</li>
              <li><b>Avatar:</b> airbend (se exilia y su dueño la relanza por {2}), firebending al atacar (el maná {R} dura hasta el final del combate), waterbend como coste genérico («descarta salvo que hagas waterbend» pregunta), earthbend, recuento de Lecciones en el cementerio y retrospectiva de Iroh en tu turno.</li>
