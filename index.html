@@ -567,6 +567,7 @@ const E = (() => {
   }
   function move(st,id,to,o={}){
     const c = st.C[id]; if(!c || c.zone==='out') return;
+    c.adv = false;
     if(c.exl && c.zone==='bf' && to!=='ex' && to!=='bf') to = 'ex';
     if(c.zone==='bf' && to==='gy' && selfLine(face(st,c),'would die, exile it instead\\.?$')) to = 'ex';
     const from = c.zone; const fBefore = face(st,c); const ctlBefore = c.ctl; const wasCreature = isT(fBefore,'creature');
@@ -2028,6 +2029,7 @@ const E = (() => {
         c.zone = 'stack';
         if(st.lastRes.tuck7){ move(st,c.id,'lib',{pos:'bottom'}); const LB = st.P[c.own].lib; LB.splice(LB.indexOf(c.id),1); LB.splice(Math.min(6,LB.length),0,c.id); log(st,o.s,`${f.name} va a la biblioteca, séptima desde arriba`); }
         else if(st.lastRes.shuffleSelf){ move(st,c.id,'lib',{pos:'bottom'}); shuffle(st.P[c.own].lib, rng(st.seq+':ss')); log(st,o.s,`${f.name} se baraja en la biblioteca`); }
+        else if(o.side===1 && d.half==='adv' && !o.copy && !o.flashback){ move(st,c.id,'ex'); c.adv = true; log(st,o.s,`${f.name} se va de aventura: podrás lanzar ${d.name.split(' // ')[0]} desde el exilio`); }
         else move(st,c.id, (o.flashback || o.exileAfter) ? 'ex' : 'gy');
       }
     } else {
@@ -2116,7 +2118,7 @@ const E = (() => {
     if(pf){ a.pay = 'free'; a.alt = ''; }
     const c = st.C[a.card]; if(!c) return 'Carta no encontrada';
     const P = st.P[s];
-    const fromOk = (c.zone==='hand' && c.own===s) || (c.zone==='cz' && c.own===s) || (a.alt!=null && c.own===s && (c.zone==='gy'||c.zone==='ex'||(c.zone==='lib'&&P.lib[0]===c.id))) || (a.alt!=null && c.zone==='ex');
+    const fromOk = (c.zone==='hand' && c.own===s) || (c.zone==='ex' && c.own===s && c.adv && a.side!==1) || (c.zone==='cz' && c.own===s) || (a.alt!=null && c.own===s && (c.zone==='gy'||c.zone==='ex'||(c.zone==='lib'&&P.lib[0]===c.id))) || (a.alt!=null && c.zone==='ex');
     if(!fromOk && !pf) return 'No puedes lanzar esa carta desde esa zona';
     const d = st.defs[c.d]; const side = a.side===1 && d.back ? 1 : 0;
     const f = side ? Object.assign({},d,d.back) : d;
@@ -2694,6 +2696,7 @@ const BUILTIN = (()=>{
 })();
 for(const d of BUILTIN) d.ok = true;
 /* Base de cartas completa (archivo cartas_mesa.json generado desde Scryfall), guardada en IndexedDB */
+const DBVER = 2;
 const CardDB = { map:null, n:0, date:null, names:[],
   idb(){ return new Promise((res,rej)=>{ const r = indexedDB.open('mesa-cartas',1); r.onupgradeneeded = ()=>r.result.createObjectStore('kv'); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); },
   async get(){ const db = await this.idb(); return new Promise((res,rej)=>{ const q = db.transaction('kv').objectStore('kv').get('cartas'); q.onsuccess = ()=>res(q.result||null); q.onerror = ()=>rej(q.error); }); },
@@ -2701,8 +2704,8 @@ const CardDB = { map:null, n:0, date:null, names:[],
   index(list,date){ const m = new Map(); for(const d of list){ const k = keyOf(d.name); if(!m.has(k) || (d.legal && !m.get(k).legal)) m.set(k,d); } this.map = m; this.n = m.size; this.date = date; this.names = [...m.values()].map(d=>d.name).sort(); },
   parse(raw){ if(!Array.isArray(raw)) throw new Error('el archivo no es una lista de cartas'); const out = []; for(const o of raw){ if(o && typeof o==='object' && o.name && o.type!=null) out.push(normDef(o)); } if(!out.length) throw new Error('no hay cartas válidas en el archivo'); return out; },
   async load(){
-    try{ const v = await this.get(); if(v && v.list){ this.index(v.list,v.date); return; } }catch(e){}
-    try{ const r = await fetch('cartas_mesa.json',{cache:'no-cache'}); if(r.ok){ const list = this.parse(await r.json()); this.index(list,null); this.put({list,date:null}).catch(()=>{}); } }catch(e){}
+    try{ const v = await this.get(); if(v && v.list && (v.date || v.ver===DBVER)){ this.index(v.list,v.date); return; } }catch(e){}
+    try{ const r = await fetch('cartas_mesa.json',{cache:'no-cache'}); if(r.ok){ const list = this.parse(await r.json()); this.index(list,null); this.put({list,date:null,ver:DBVER}).catch(()=>{}); } }catch(e){}
   },
   async importFile(file){ const list = this.parse(JSON.parse(await file.text())); this.index(list,Date.now()); try{ await this.put({list,date:this.date}); return true; }catch(e){ return false; } },
   async clear(){ this.map = null; this.n = 0; this.names = []; this.date = null; try{ await this.put(null); }catch(e){} },
@@ -2718,6 +2721,7 @@ function normDef(o){
   const arr = v => Array.isArray(v) ? v.map(String) : [];
   const s = v => v==null ? '' : String(v);
   const d = {name:s(o.name).slice(0,120), cost:s(o.cost), cmc:+o.cmc||0, type:s(o.type), text:s(o.text).replace(/\\n/g,'\n'), pow:o.pow==null?'':s(o.pow), tou:o.tou==null?'':s(o.tou), loy:o.loy==null?'':s(o.loy), def:o.def==null?'':s(o.def), colors:arr(o.colors).filter(x=>'WUBRG'.includes(x)), ci:arr(o.ci).filter(x=>'WUBRG'.includes(x)), kw:arr(o.kw), legal:o.legal!==false, layout:s(o.layout||'normal'), ok:true};
+  if(Array.isArray(o.faces) && o.faces.length===2) d.faces = o.faces.map(f=>({name:s(f.name), cost:s(f.cost), type:s(f.type), text:s(f.text), pow:s(f.pow), tou:s(f.tou)}));
   if(o.back && typeof o.back==='object' && o.back.name) d.back = {name:s(o.back.name), cost:s(o.back.cost), type:s(o.back.type), text:s(o.back.text).replace(/\\n/g,'\n'), pow:o.back.pow==null?'':s(o.back.pow), tou:o.back.tou==null?'':s(o.back.tou), loy:o.back.loy==null?'':s(o.back.loy)};
   return d;
 }
@@ -2962,7 +2966,9 @@ function packDeck(dk){
   const ordered = [...dk.cards].sort((a,b)=>dk.cmds.some(n=>keyOf(n)===keyOf(b.name)) - dk.cmds.some(n=>keyOf(n)===keyOf(a.name)));
   for(const c of ordered){
     const d = getDef(c.name); const k = keyOf(d.name);
-    if(idx[k]==null){ idx[k] = defs.length; const x = {...d}; delete x.ok; delete x.legal; delete x.layout; delete x.cmc; delete x.user; defs.push(x); }
+    if(idx[k]==null){ idx[k] = defs.length; const x = {...d};
+      if(Array.isArray(d.faces) && d.faces.length===2 && /^(split|adventure|prepare)$/.test(d.layout||'')){ const [fa,fb] = d.faces; x.cost = fa.cost || x.cost; x.type = fa.type || x.type; x.text = fa.text; if(fa.pow) x.pow = fa.pow; if(fa.tou) x.tou = fa.tou; x.back = {name:fb.name, cost:fb.cost, type:fb.type, text:fb.text, pow:fb.pow||'', tou:fb.tou||'', loy:''}; x.half = d.layout==='split' ? 'split' : 'adv'; }
+      delete x.faces; delete x.ok; delete x.legal; delete x.layout; delete x.cmc; delete x.user; defs.push(x); }
     for(let i=0;i<c.qty;i++){ if(dk.cmds.some(n=>keyOf(n)===keyOf(c.name)) && cmds.length<dk.cmds.length && !cmds.some(ci=>list[ci]===idx[k])) cmds.push(list.length); list.push(idx[k]); }
   }
   return {defs,list,cmds,name:dk.name};
@@ -3638,6 +3644,7 @@ const Game = {
         A.push(`<button class="btn" data-a="altcast">Lanzar con otro coste…</button>`);
       }
       if(c.zone==='cz' && own){ const tax = 2*(st.P[me].casts[id]||0); A.push(`<button class="btn pri" data-a="cast" data-pay="auto">Lanzar comandante ${pips(d.cost)}${tax?` +{${tax}}`:''}</button><button class="btn" data-a="cast" data-pay="pool">Con mi reserva</button>`); }
+      if(c.zone==='ex' && own && c.adv) A.push(`<button class="btn pri" data-a="cast" data-pay="auto">Lanzar ${h(d.name.split(' // ')[0])} desde la aventura ${pips(d.cost)}</button>`);
       if((c.zone==='gy'||c.zone==='ex'||(c.zone==='lib'&&st.P[c.own].lib[0]===id)) && own && !E.isT(d,'land')) A.push(`<button class="btn" data-a="altcast">Lanzar desde ${E.ZN[c.zone]}…</button>`);
       if((c.zone==='gy'||(c.zone==='lib'&&st.P[c.own].lib[0]===id)) && own && E.isT(d,'land')) A.push(`<button class="btn" data-a="landfrom">Jugar tierra desde ${E.ZN[c.zone]}</button>`);
       const abs = (c.zone==='bf' && mineCtl) || (c.zone==='hand' && own) ? E.abilities(st,c).filter(a=>c.zone==='hand' ? a.kind==='cycle' : a.kind!=='cycle') : (c.zone==='gy' && own) ? E.abilities(st,c).filter(a=>/from your graveyard/i.test(a.eff)) : [];
@@ -4045,6 +4052,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+             <li><b>Cartas partidas y aventura:</b> puedes lanzar cualquiera de las dos mitades; la aventura se exilia y luego lanzas la criatura desde el exilio.</li>
              <li><b>Habilidades estáticas:</b> bonificaciones a tus criaturas (por tipo, tipo elegido, fichas, legendarias, con contadores…) y «mientras…» con su condición; tierras que entran giradas o no (checklands, fastlands, shocks preguntan si pagas 2 vidas, las que muestran carta); «entra con N contadores»; reducciones y aumentos de coste; vida doble, robo doble, fichas dobles, contadores extra; habilidades entre comillas que se conceden («tus criaturas tienen «{T}: añade…»»), clones (eliges qué copiar al entrar), dioses de Theros según devoción, tipo y color elegidos, prowess; tierra adicional, destello para todo, Prisión fantasmal (pagas al atacar), «ataca si puede» y disparos que se repiten.</li>
              <li><b>El Anillo te tienta:</b> sube el nivel (💍 junto a tu vida), eliges Portador y se aplican sus 4 habilidades: no la bloquean criaturas con más fuerza, al atacar robas y descartas, quien la bloquea sacrifica esa criatura al final del combate, y al dañar a un jugador cada oponente pierde 3. También Earthbend, Adapt, Spree/Tiered y copiar hechizos.</li>
            </ul></li>
