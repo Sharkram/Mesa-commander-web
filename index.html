@@ -958,10 +958,24 @@ const E = (() => {
       if((m = s.match(/^add ((?:\{[wubrgc]\})+)$/i))) return [{op:'addmana', mana:m[1].match(/[wubrgc]/gi).map(x=>x.toUpperCase())}];
       if(/^add one mana of any color$/i.test(s)) return [{op:'addany'}];
       /* copias */
-      if((m = s.match(new RegExp('^create a token that\'s a copy of ('+SELF+'|this creature|that creature|target (.+))$','i')))){
-        if(m[2]){ const sp = tg(null,m[2]); if(!sp || sp.k!=='perm') return null; return [{op:'copytoken', ti:T(sp)}]; }
-        if(/^that creature$/i.test(m[1]) && lastTi!=null) return [{op:'copytoken', ti:lastTi, same:true}];
-        return [{op:'copytoken', self:true}];
+      if((m = s.match(new RegExp('^(?:(you|each player other than its controller|each opponent|each player|target opponent|its controller) )?creates? '+NUM+' (tapped (?:and attacking )?)?(?:token that\'s a copy of|tokens that are copies of) (.+?)(?:,? except .+)?$','i')))){
+        const who = (m[1]||'you').toLowerCase(); m = [m[0], m[2], m[3], m[4]];
+        const cnt = m[1].toLowerCase()==='x' ? 'x' : (nOf(m[1])||1), tap = !!m[2]; let what = m[3].trim();
+        if(/ at the beginning of /i.test(what) || / and that's /i.test(what)) return null;
+        const base = {cnt, tap, who};
+        if(who==='target opponent'){ const pi = T({k:'player', opp:true}); base.pi = pi; }
+        if(who!=='you' && !/^(it|that )/i.test(what)) return null;
+        if(/^it$/i.test(what) && lastTi!=null) return [Object.assign({op:'copytoken', ti:lastTi, same:true}, base)];
+        if(new RegExp('^('+SELF+'|this (creature|card|artifact|equipment|enchantment|permanent|land|vehicle))$','i').test(what)) return [Object.assign({op:'copytoken', self:true}, base)];
+        if(/^(it|that (creature|card|artifact|permanent|enchantment|land|token|[a-z]+)|the exiled card|the chosen creature)$/i.test(what)){
+          if(lastTi!=null) return [Object.assign({op:'copytoken', ti:lastTi, same:true}, base)];
+          const q = (what.match(/^that (creature|artifact|enchantment|land|token)$/i)||[])[1]||'';
+          return [{op:'pick', zone:'bfgy', who:'you', q:q.toLowerCase(), n:1, dest:'copytok', cnt, tap, desc:'Elige la carta de la que crear una ficha copia'}];
+        }
+        let tm;
+        if((tm = what.match(/^(?:another )?target (.+)$/i))){ const sp = tg(null,tm[1]); if(!sp || sp.k!=='perm') return null; return [Object.assign({op:'copytoken', ti:T(sp)}, base)]; }
+        if((tm = what.match(/^(?:a|an|one) (.+?) you control$/i))) return [{op:'pick', zone:'bf', who:'you', q:tm[1].toLowerCase(), n:1, dest:'copytok', cnt, tap, desc:'Elige qué permanente copiar'}];
+        return null;
       }
       if((m = s.match(/^the tokens? gains? (.+?) until end of turn$/i))){ const kw = kwParse(m[1]); if(!kw.length) return null; return [{op:'pumptok', kw}]; }
       /* tipo de criatura */
@@ -1022,6 +1036,7 @@ const E = (() => {
     if(pk.zone==='hand') return P.hand.filter(ok);
     if(pk.zone==='gy') return P.gy.filter(ok);
     if(pk.zone==='bf') return st.bf.filter(id=>st.C[id].ctl===p && ok(id));
+    if(pk.zone==='bfgy') return [...st.bf.filter(id=>st.C[id].ctl===p && ok(id)), ...P.gy.filter(ok)];
     return [];
   }
   function modesOf(text){ const pl = planOf(text,{}); return pl.modes.length ? {list:pl.modes, max:Math.min(pl.modeMax||1, pl.modes.length)} : null; }
@@ -1081,7 +1096,7 @@ const E = (() => {
       const stp = stp0.xq ? Object.assign({},stp0) : stp0; const Xs = stp0.xq ? countX(stp0.xq) : null;
       const XX = Xs!=null ? Xs : X;
       const has = stp.ti!=null;
-      if(has && !(stp.same ? (tg[stp.ti] && (tg[stp.ti].c==null || ['bf','gy'].includes(st.C[tg[stp.ti].c].zone))) : valid(stp.ti))) continue;
+      if(has && !(stp.same ? (tg[stp.ti] && (tg[stp.ti].c==null || (stp.op==='copytoken' ? ['bf','gy','ex'] : ['bf','gy']).includes(st.C[tg[stp.ti].c].zone))) : valid(stp.ti))) continue;
       const r = has ? tg[stp.ti] : null; const T = r && r.c ? st.C[r.c] : null;
       if(T) last = {ctl:T.ctl, pow:power(st,T), tou:tough(st,T), mv:num(st.defs[T.d].cmc)};
       const n = stp.n!=null ? nOf(stp.n,XX) * (stp.mult||1) : 0;
@@ -1127,7 +1142,7 @@ const E = (() => {
         case 'pick': {
           const who = stp.who==='target' ? (r && r.p!=null ? [r.p] : []) : stp.who==='last' ? (last ? [last.ctl] : []) : players(stp.who);
           for(const p of who){
-            const pk = {zone:stp.zone, q:sub(stp.q), n:stp.n==='x' ? XX : (typeof stp.n==='number' ? stp.n : nOf(stp.n,XX)), up:!!stp.up, dest:stp.dest, rest:stp.rest||null, look:stp.look!=null ? nOf(stp.look,X) : null, shuffle:!!stp.shuffle, reveal:!!stp.reveal, desc:stp.desc||'Elige'};
+            const pk = {zone:stp.zone, q:sub(stp.q), n:stp.n==='x' ? XX : (typeof stp.n==='number' ? stp.n : nOf(stp.n,XX)), up:!!stp.up, dest:stp.dest, rest:stp.rest||null, look:stp.look!=null ? nOf(stp.look,X) : null, shuffle:!!stp.shuffle, reveal:!!stp.reveal, desc:stp.desc||'Elige', cnt:stp.cnt==='x' ? XX : (stp.cnt||1), tap:!!stp.tap};
             const cand = pickCands(st,p,pk);
             if(!cand.length && pk.zone!=='top'){ if(pk.shuffle) shuffle(st.P[p].lib, rng(st.seq+':pk:'+p)); D(`${nm(st,p)}: no hay cartas válidas (${pk.desc})`); continue; }
             const k = pl.steps.indexOf(stp0); const restSteps = pl.steps.slice(k+1);
@@ -1141,7 +1156,7 @@ const E = (() => {
         case 'revealtake': { const P = st.P[s]; const top = P.lib.slice(0,nOf(stp.look,X)); const take = top.filter(id=>qual(st,st.C[id],stp.q)); for(const id of take) move(st,id,'hand'); for(const id of top.filter(id=>!take.includes(id))) move(st,id,stp.rest==='gy'?'gy':'lib',{pos:'bottom'}); D(`Revela ${top.length}: ${take.length} a la mano (${take.map(nameOf).join(', ')||'ninguna'})`); break; }
         case 'addmana': for(const k of stp.mana) st.P[s].pool[k]++; D(`Añade ${stp.mana.map(k=>`{${k}}`).join('')}`); break;
         case 'addany': st.pend.push({id:pid(st),k:'askcolor',s,desc:'Elige el color del maná'}); D('Añade un maná del color que elijas'); break;
-        case 'copytoken': { const C = stp.self ? (src && src.zone==='bf' ? src : null) : T; if(!C) break; const id = 't'+(++st.nid); const t = st.C[id] = newCard(id,C.d,s); t.tok = true; t.zone = 'lib'; t.tf = C.tf; move(st,id,'bf',{ctl:s}); lastToks = [id]; D(`Crea una ficha copia de ${nameOf(C.id)}`); break; }
+        case 'copytoken': { const C = stp.self ? (src && ['bf','gy','ex'].includes(src.zone) ? src : null) : T; if(!C) break; const kk = stp.cnt==='x' ? XX : (stp.cnt||1); const w = stp.who||'you'; const pr = stp.pi!=null ? tg[stp.pi] : null; const owners = w==='you' ? [s] : w==='each player' ? alive(st) : w==='each opponent' ? alive(st).filter(p=>p!==s) : w==='its controller' ? [C.ctl!=null?C.ctl:s] : w==='each player other than its controller' ? alive(st).filter(p=>p!==(C.ctl!=null?C.ctl:C.own)) : w==='target opponent' ? (pr && pr.p!=null ? [pr.p] : []) : [s]; lastToks = []; for(const o of owners) for(let q=0;q<kk;q++){ const id = 't'+(++st.nid); const t = st.C[id] = newCard(id,C.d,o); t.tok = true; t.zone = 'lib'; t.tf = C.tf; move(st,id,'bf',{ctl:o, tapped:!!stp.tap}); lastToks.push(id); } D(`${owners.length===1&&owners[0]===s?'Crea':owners.map(o=>nm(st,o)).join(', ')+' crea(n)'} ${kk>1?kk+' fichas copia':'una ficha copia'} de ${nameOf(C.id)}`); break; }
         case 'pumptok': for(const id of lastToks){ const c = st.C[id]; if(c && c.zone==='bf') for(const k of stp.kw) if(!c.tmp.kw.includes(k)) c.tmp.kw.push(k); } inv(st); if(lastToks.length) D(`La ficha gana ${stp.kw.join(', ')}`); break;
         case 'asktype': {
           const types = new Set(); for(const id of [...st.bf, ...st.P[s].hand, ...st.P[s].gy, ...st.P[s].lib]){ const c = st.C[id]; if(!c || c.own!==s && c.ctl!==s) continue; const tl = face(st,c).type||''; if(!/creature|kindred|tribal/i.test(tl)) continue; const mm = tl.split(/ — /)[1]; if(mm) mm.split(/\s+/).forEach(x=>x && types.add(x)); }
@@ -1716,7 +1731,7 @@ const E = (() => {
       const P = st.P[p.s]; const names = ids.map(id=>face(st,st.C[id]).name);
       const looked = p.zone==='top' ? P.lib.slice(0,p.look||0) : [];
       if(p.dest==='libtop'){ P.lib = P.lib.filter(x=>!ids.includes(x)); if(p.shuffle) shuffle(P.lib, rng(a.id)); P.lib.unshift(...ids); }
-      else if(p.dest==='copytok'){ for(const id of ids){ const C = st.C[id]; const nid = 't'+(++st.nid); const t = st.C[nid] = newCard(nid,C.d,p.s); t.tok = true; t.zone = 'lib'; move(st,nid,'bf',{ctl:p.s}); } }
+      else if(p.dest==='copytok'){ for(const id of ids){ const C = st.C[id]; for(let q=0;q<(p.cnt||1);q++){ const nid = 't'+(++st.nid); const t = st.C[nid] = newCard(nid,C.d,p.s); t.tok = true; t.zone = 'lib'; t.tf = C.tf; move(st,nid,'bf',{ctl:p.s, tapped:!!p.tap}); } } }
       else { for(const id of ids) move(st,id, p.dest==='bft'?'bf':p.dest, {ctl:p.s, tapped:p.dest==='bft'}); if(p.shuffle) shuffle(P.lib, rng(a.id)); }
       if(p.zone==='top') for(const id of looked.filter(x=>!ids.includes(x))){ if(p.rest==='gy') move(st,id,'gy'); else if(p.rest!=='libtop') move(st,id,'lib',{pos:'bottom'}); }
       const pub = p.reveal || ['bf','bft','gy'].includes(p.dest) || p.zone!=='lib' && p.zone!=='top';
@@ -1798,7 +1813,7 @@ const E = (() => {
         for(let i=0;i<n;i++){ const id = 't'+(++st.nid); const c = st.C[id] = newCard(id,di,s); c.tok = true; c.zone = 'lib'; move(st,id,'bf',{ctl:s,tapped:!!a.tapped}); }
         L(`${me} crea ${n} ficha(s) de ${def.name}${def.pow!==''?` ${def.pow}/${def.tou}`:''}`); break;
       }
-      case 'copy': { const c = card(a.card); if(!c || c.zone!=='bf') return 'Solo en el campo'; const id = 't'+(++st.nid); const t = st.C[id] = newCard(id,c.d,s); t.tok = true; t.zone='lib'; t.tf = c.tf; move(st,id,'bf',{ctl:s}); L(`${me} crea una ficha copia de ${face(st,c).name}`); break; }
+      case 'copy': { const c = card(a.card); if(!c || !['bf','gy','ex'].includes(c.zone)) return 'Solo cartas del campo, cementerio o exilio'; const nn = Math.max(1,Math.min(20,+a.n||1)); for(let q=0;q<nn;q++){ const id = 't'+(++st.nid); const t = st.C[id] = newCard(id,c.d,s); t.tok = true; t.zone='lib'; t.tf = c.zone==='bf' ? c.tf : false; move(st,id,'bf',{ctl:s, tapped:!!a.tapped}); } L(`${me} crea ${nn>1?nn+' fichas copia':'una ficha copia'} de ${face(st,c).name}`); break; }
       case 'ctl': { const c = card(a.card); if(!c || c.zone!=='bf' || !st.P[a.p]) return 'Inválido'; c.ctl = a.p; c.since = st.turn; c.atk = null; c.blk = null; L(`${nm(st,a.p)} gana el control de ${face(st,c).name}`); break; }
       case 'pt': { const c = card(a.card); if(!c || c.zone!=='bf') return 'Solo en el campo'; const o = a.tmp ? c.tmp : c.mod; o.p += num(a.p); o.t += num(a.t); L(`${face(st,c).name} ${num(a.p)>=0?'+':''}${num(a.p)}/${num(a.t)>=0?'+':''}${num(a.t)}${a.tmp?' hasta el final del turno':''}`); break; }
       case 'kw': { const c = card(a.card); if(!c || c.zone!=='bf') return 'Solo en el campo'; const k = String(a.kw||'').toLowerCase(); if(!KW.includes(k)) return 'Habilidad desconocida'; const arr = a.tmp ? c.tmp.kw : c.kw; const i = arr.indexOf(k); if(a.v===false){ if(i>=0) arr.splice(i,1); } else if(i<0) arr.push(k); L(`${face(st,c).name} ${a.v===false?'pierde':'gana'} ${k}${a.tmp?' hasta el final del turno':''}`); break; }
@@ -3178,6 +3193,11 @@ const Game = {
     Sheet.open(()=>`<div class="hd"><h3>Crear fichas</h3><button class="btn sm" data-close>✕</button></div>
       <label for="tn">Cuántas</label><input id="tn" type="number" min="1" value="1" style="max-width:120px">
       <div class="sec">Habituales</div><div class="acts">${TOKENS.map((t,i)=>`<button class="btn sm" data-a="preset" data-i="${i}">${h(t.name)}${t.pow!=null?` ${t.pow}/${t.tou}`:''}</button>`).join('')}</div>
+      <div class="sec">Copia de una carta</div>
+      ${(()=>{ const st = Net.st; if(!st || !st.bf) return ''; const me = Net.seat; const nmOf = id => E.face(st,st.C[id]).name;
+        const grp = [['Tus permanentes', st.bf.filter(id=>st.C[id].ctl===me)], ['Permanentes de otros', st.bf.filter(id=>st.C[id].ctl!==me)], ['Tu cementerio', (st.P[me]&&st.P[me].gy)||[]], ['Exilio', st.order.flatMap(p=>st.P[p].ex||[])]]
+          .map(([t,l])=>[t, l.filter(id=>!st.C[id].fd)]).filter(([t,l])=>l.length);
+        return grp.length ? grp.map(([t,l])=>`<p class="small mute" style="margin:6px 0 2px">${t}</p><div class="acts">${l.map(id=>`<button class="btn sm" data-a="copyof" data-id="${h(id)}">${h(nmOf(id))}${st.C[id].tok?' (ficha)':''}</button>`).join('')}</div>`).join('') : '<p class="small mute">No hay cartas que copiar.</p>'; })()}
       <div class="sec">Personalizada</div>
       <div class="row"><div class="grow"><label for="tname">Nombre</label><input id="tname" value="Ficha"></div><div style="width:80px"><label for="tp">F</label><input id="tp" value="1"></div><div style="width:80px"><label for="tt2">R</label><input id="tt2" value="1"></div></div>
       <label for="ttype">Tipo</label><input id="ttype" value="Token Creature — ">
@@ -3188,6 +3208,7 @@ const Game = {
     {act:(a,b)=>{
       const n = Math.max(1,+$('#tn').value||1); const tapped = $('#ttap').checked;
       if(a==='preset'){ self.send({k:'m',op:'token',def:TOKENS[+b.dataset.i],n,tapped}); Sheet.close(); }
+      if(a==='copyof'){ self.send({k:'m',op:'copy',card:b.dataset.id,n,tapped}); Sheet.close(); }
       if(a==='custom'){ const def = {name:$('#tname').value,type:$('#ttype').value,pow:$('#tp').value,tou:$('#tt2').value,colors:$('#tcol').value.toUpperCase().split(/[,\s]+/).filter(Boolean),kw:$('#tkw').value.split(',').map(s=>s.trim()).filter(Boolean),text:$('#ttext').value}; if(!/creature/i.test(def.type)){ def.pow = ''; def.tou = ''; } self.send({k:'m',op:'token',def,n,tapped}); Sheet.close(); }
     }});
   },
