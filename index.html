@@ -970,7 +970,7 @@ const E = (() => {
         if(/^(it|that (creature|card|artifact|permanent|enchantment|land|token|[a-z]+)|the exiled card|the chosen creature)$/i.test(what)){
           if(lastTi!=null) return [Object.assign({op:'copytoken', ti:lastTi, same:true}, base)];
           const q = (what.match(/^that (creature|artifact|enchantment|land|token)$/i)||[])[1]||'';
-          return [{op:'pick', zone:'bfgy', who:'you', q:q.toLowerCase(), n:1, dest:'copytok', cnt, tap, desc:'Elige la carta de la que crear una ficha copia'}];
+          return [{op:'pick', zone:'allbfgy', who:'you', q:q.toLowerCase(), n:1, dest:'copytok', cnt, tap, desc:'Elige la carta de la que crear una ficha copia (tuya o de un oponente)'}];
         }
         let tm;
         if((tm = what.match(/^(?:another )?target (.+)$/i))){ const sp = tg(null,tm[1]); if(!sp || sp.k!=='perm') return null; return [Object.assign({op:'copytoken', ti:T(sp)}, base)]; }
@@ -1037,6 +1037,7 @@ const E = (() => {
     if(pk.zone==='gy') return P.gy.filter(ok);
     if(pk.zone==='bf') return st.bf.filter(id=>st.C[id].ctl===p && ok(id));
     if(pk.zone==='bfgy') return [...st.bf.filter(id=>st.C[id].ctl===p && ok(id)), ...P.gy.filter(ok)];
+    if(pk.zone==='allbfgy'){ const mine = st.bf.filter(id=>st.C[id].ctl===p && ok(id)), other = st.bf.filter(id=>st.C[id].ctl!==p && ok(id)); return [...mine, ...other, ...P.gy.filter(ok), ...st.order.filter(o=>o!==p).flatMap(o=>st.P[o].gy.filter(ok))]; }
     return [];
   }
   function modesOf(text){ const pl = planOf(text,{}); return pl.modes.length ? {list:pl.modes, max:Math.min(pl.modeMax||1, pl.modes.length)} : null; }
@@ -2983,7 +2984,7 @@ const Game = {
     Sheet.open(()=>{
       const st = self.st(); const cand = E.pickCands(st,p.s,p); if(p.zone==='lib') cand.sort((x,y)=>self.face(x).name.localeCompare(self.face(y).name)); const need = Math.min(p.n,cand.length);
       const ok = p.up ? sel.length<=need : sel.length===need;
-      const DEST = {hand:'a la mano',bf:'al campo',bft:'al campo girada',gy:'al cementerio',libtop:'arriba de la biblioteca'};
+      const DEST = {hand:'a la mano',bf:'al campo',bft:'al campo girada',gy:'al cementerio',libtop:'arriba de la biblioteca',copytok:'ficha copia'};
       return `<div class="hd"><h3>${h(p.desc)}</h3><button class="btn sm" data-close>✕</button></div>
         <p class="small mute">Elige ${p.up?'hasta ':''}${need} → ${DEST[p.dest]||p.dest}${p.zone==='top'?` · el resto ${p.rest==='gy'?'al cementerio':'al fondo'}`:''}${p.shuffle?' · luego se baraja':''} (${sel.length}/${need})</p>
         <div class="zl">${cand.map(id=>`<span data-a="tog" data-id="${h(id)}" style="display:inline-block;border-radius:8px;${sel.includes(id)?'outline:3px solid var(--brass2);outline-offset:2px':''}">${self.cardMini(id)}</span>`).join('')||'<span class="mute">No hay cartas válidas.</span>'}</div>
