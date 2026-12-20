@@ -922,7 +922,11 @@ const E = (() => {
   }
   /* Convierte el texto de una carta en pasos automáticos + objetivos que hay que elegir + frases que quedan a mano */
   const KICK_RE = /^(Multikicker|Kicker)(?:—| )((?:\{[^}]+\})+)/m, GIFT_RE = /^Gift (a card|an extra turn|a Food|a Treasure|a Clue|a tapped Fish|a Fish|an Octopus)/m;
-  function kickerOf(f){ const m = (f && f.text || '').match(KICK_RE); return m ? {multi:/^Multi/i.test(m[1]), cost:m[2]} : null; }
+  function kickerOf(f){ const m = (f && f.text || '').match(KICK_RE); if(m) return {multi:/^Multi/i.test(m[1]), cost:m[2]}; const w = (f && f.text || '').match(/^As an additional cost to cast this spell, you may waterbend (\{\d+\})/m); return w ? {multi:false, cost:w[1], wb:true} : null; }
+  const MC_COMBAT = ['bcombat','attack','block','fsdamage','damage','ecombat'];
+  function mcActive(st){ const m = st.mc; return !!m && m.turn!=null && m.turn===st.turn && st.active===m.victim && !st.P[m.by].lost && (m.scope==='turn' || MC_COMBAT.includes(st.step)); }
+  function victimOf(st,by){ return mcActive(st) && st.mc.by===by ? st.mc.victim : null; }
+  function ctrlBy(st,v){ return mcActive(st) && st.mc.victim===v ? st.mc.by : null; }
   function giftOf(f){ const m = (f && f.text || '').match(GIFT_RE); return m ? m[1].toLowerCase() : null; }
   function altText(text,opts){
     let t = String(text||'');
@@ -1850,6 +1854,10 @@ const E = (() => {
   cx('moveany', /^you may move any number of ([+-]1\/[+-]1|[a-z]+) counters from (?:this creature|~) onto other creatures$/i, [], (z)=>{ const kind = z.m[1].toLowerCase(); const n = z.src ? (z.src.cnt[kind]||0) : 0; if(!n) return; const refs = z.st.bf.filter(id=>id!==z.src.id && isT(face(z.st,z.st.C[id]),'creature')).map(id=>({c:id})); if(!refs.length) return; z.st.pend.push({id:pid(z.st),k:'divide',s:z.s,n,refs,cnt:kind,min:0,upTo:true,fromSrc:z.src.id,desc:`Mueve hasta ${n} contador(es) ${kind} de ${face(z.st,z.src).name}`}); });
   cx('movecnt2', /^move a counter from target permanent you control onto a second target permanent$/i, [{k:'perm', q:'', ctl:'you'},{k:'perm', q:''}], (z)=>{ const A = z.C[0], B = z.C[1]; if(!A || !B) return; const kinds = Object.keys(A.cnt||{}).filter(k=>A.cnt[k]>0); if(!kinds.length) return; const k = kinds.includes('+1/+1') ? '+1/+1' : kinds[0]; A.cnt[k]--; B.cnt[k] = (B.cnt[k]||0)+1; inv(z.st); z.D(`Mueve un contador ${k} de ${face(z.st,A).name} a ${face(z.st,B).name}`); });
   cx('moveone', /^(?:you may )?move an? ([+-]1\/[+-]1|[a-z]+) counter from (?:this creature|~) onto (target creature|it|that creature)$/i, (m)=>/^target/i.test(m[2]) ? [{k:'perm', q:'creature'}] : [], (z)=>{ const kind = z.m[1].toLowerCase(); const B = /^target/i.test(z.m[2]) ? z.C[0] : (z.ctx.ev && z.st.C[z.ctx.ev.c]); if(!z.src || !B || !(z.src.cnt[kind]>0)) return; z.src.cnt[kind]--; B.cnt[kind] = (B.cnt[kind]||0)+1; inv(z.st); z.D(`Mueve un contador ${kind} a ${face(z.st,B).name}`); });
+  cx('bloodbend', /^you control target opponent during their next (combat phase|turn)$/i, [{k:'player',opp:true}], (z)=>{ const p = z.R[0] && z.R[0].p; if(p==null) return; const paid = !!(z.ctx.cast && z.ctx.cast.kicked); z.st.mc = {victim:p, by:z.s, scope: (paid || /turn/i.test(z.m[1])) ? 'turn' : 'combat', turn:null}; z.D(`${nm(z.st,z.s)} controlará a ${nm(z.st,p)} durante su próximo ${z.st.mc.scope==='turn'?'turno':'combate'}`); });
+  cx('bloodbend2', /^if this spell's additional cost was paid, you control that player during their next turn instead$/i, [], ()=>{});
+  cx('mindslaver', /^you control target player during that player's next turn$/i, [{k:'player'}], (z)=>{ const p = z.R[0] && z.R[0].p; if(p==null || p===z.s) return; z.st.mc = {victim:p, by:z.s, scope:'turn', turn:null}; z.D(`${nm(z.st,z.s)} controlará el próximo turno de ${nm(z.st,p)}`); });
+  cx('exileself', /^exile ~$/i, [], (z)=>{ z.st._exSelf = true; });
 
   function runPlan(st,s,pl,tg,ctx){
     const done = []; tg = Array.isArray(tg) ? tg : []; let tuck7 = false, XX2 = null, clashWon = null;
@@ -2181,7 +2189,7 @@ const E = (() => {
 
   /* ---------- pasos y prioridad ---------- */
   function nextSeat(st){ while(st.extra && st.extra.length){ const n = st.extra.pop(); if(st.P[n] && !st.P[n].lost){ log(st,n,`⏩ ${nm(st,n)} juega un turno extra`); return n; } } return nextAlive(st,st.active); }
-  function beginTurn(st,seat){ st.turn++; st.active = seat;
+  function beginTurn(st,seat){ st.turn++; st.active = seat; if(st.mc){ if(st.mc.turn!=null && st.turn>st.mc.turn) st.mc = null; else if(st.mc.turn==null && st.mc.victim===seat){ st.mc.turn = st.turn; log(st,st.mc.by,`🧠 ${nm(st,st.mc.by)} controla ${st.mc.scope==='turn'?'el turno':'el combate'} de ${nm(st,seat)}`); } }
     if(st.phased && st.phased.length){ const back = st.phased.filter(id=>st.C[id] && st.C[id].ctl===seat); for(const id of back){ st.C[id].zone = 'bf'; st.bf.push(id); } st.phased = st.phased.filter(id=>!back.includes(id)); if(back.length) log(st,seat,`${nm(st,seat)}: ${back.length} permanente(s) vuelven de la fase`); }
     { const P = st.P[seat]; if(P){ P.lifeLock = null; P.protAll = false; P.protFrom = []; } } st.combat = null; log(st,seat,`— Turno ${st.turn}: ${nm(st,seat)} —`); enterStep(st,'untap'); }
   function emptyPools(st){ for(const s of st.order) st.P[s].pool = {W:0,U:0,B:0,R:0,G:0,C:0}; }
@@ -2439,7 +2447,7 @@ const E = (() => {
         if(st.lastRes.tuck7){ move(st,c.id,'lib',{pos:'bottom'}); const LB = st.P[c.own].lib; LB.splice(LB.indexOf(c.id),1); LB.splice(Math.min(6,LB.length),0,c.id); log(st,o.s,`${f.name} va a la biblioteca, séptima desde arriba`); }
         else if(st.lastRes.shuffleSelf){ move(st,c.id,'lib',{pos:'bottom'}); shuffle(st.P[c.own].lib, rng(st.seq+':ss')); log(st,o.s,`${f.name} se baraja en la biblioteca`); }
         else if(o.side===1 && d.half==='adv' && !o.copy && !o.flashback){ move(st,c.id,'ex'); c.adv = true; log(st,o.s,`${f.name} se va de aventura: podrás lanzar ${d.name.split(' // ')[0]} desde el exilio`); }
-        else move(st,c.id, (o.flashback || o.exileAfter) ? 'ex' : 'gy');
+        else { const exS = st._exSelf; st._exSelf = false; move(st,c.id, (o.flashback || o.exileAfter || exS) ? 'ex' : 'gy'); }
       }
     } else {
       st.lastRes = {s:o.s,name:o.name,text:o.text,n:st.seq+1};
@@ -2951,6 +2959,8 @@ const E = (() => {
     if(!st.started && a.k!=='start' && a.k!=='chat') return {ok:false,msg:'La partida no ha empezado'};
     if(st.winner!=null && a.k!=='chat') return {ok:false,msg:'La partida ha terminado'};
     if(st.P[a.s] && st.P[a.s].lost && a.k!=='chat') return {ok:false,msg:'Ya has perdido'};
+    if(a.as!=null && a.as!==a.s && a.k!=='chat'){ if(ctrlBy(st,a.as)!==a.s) return {ok:false,msg:'No controlas a ese jugador ahora'}; a = Object.assign({}, a, {s:a.as, by:a.s}); }
+    else if(a.k!=='chat' && a.k!=='m' && ctrlBy(st,a.s)!=null) return {ok:false,msg:`${st.P[ctrlBy(st,a.s)].name} controla tus decisiones ahora mismo`};
     const h = H[a.k]; if(!h) return {ok:false,msg:'Acción desconocida'};
     let r; const L0 = st.order ? st.order.map(p=>st.P[p] ? st.P[p].life : 0) : [];
     try { r = h(st,a); } catch(e){ r = 'Error interno: '+e.message; }
@@ -2964,7 +2974,7 @@ const E = (() => {
   }
   function tryApply(st,a){ const c = structuredClone(st); return apply(c,a); }
 
-  return {staticOK,parseStatic,costDelta,costReqs,costCands,qual,protOf,kickerOf,giftOf,planOf,needsOf,modesOf,pickCands,legalTargets,SPEC_ES,STEPS,STEP_ES,ZN,KW,MANA,create,apply,tryApply,face,power,tough,kwList,hasKw,sick,abilities,parseCost,costStr,parseAdd,isT,isPerm,trigLines,alive,nextAlive,cmdCI,sorcerySpeed,rng,shuffle,hash};
+  return {victimOf,ctrlBy,mcActive,staticOK,parseStatic,costDelta,costReqs,costCands,qual,protOf,kickerOf,giftOf,planOf,needsOf,modesOf,pickCands,legalTargets,SPEC_ES,STEPS,STEP_ES,ZN,KW,MANA,create,apply,tryApply,face,power,tough,kwList,hasKw,sick,abilities,parseCost,costStr,parseAdd,isT,isPerm,trigLines,alive,nextAlive,cmdCI,sorcerySpeed,rng,shuffle,hash};
 })();
 
 
@@ -3841,6 +3851,7 @@ const Net = {
     if(this.seat==null){ toast('No estás sentado en esta mesa','err'); return false; }
     if(!this.myReady && !force){ toast('Conectando… espera un momento','err'); return false; }
     a.id = rid(12); a.s = this.seat; a.t = Math.max(Date.now(), this.maxT+1); this.maxT = a.t;
+    if(this.st && a.k!=='start' && a.k!=='chat' && a.as==null){ const v = E.victimOf(this.st,this.seat); if(v!=null && !Game.asSelf) a.as = v; }
     if(this.st && a.k!=='start'){ const r = E.tryApply(this.st,a); if(!r.ok){ toast(r.msg,'err'); return false; } }
     this.myActs.push(a);
     this.ingest();
@@ -3905,7 +3916,7 @@ const KW_ES = {flying:'vuela',reach:'alcance',trample:'arrollar',vigilance:'vigi
 const Game = {
   mode:null, oppView:null, sel:[], lastErr:0, wasMyTurn:false, seenRes:0,
   reset(){ this.mode = null; this.oppView = null; this.sel = []; this.shownErr = null; this.wasMyTurn = false; this.stopsSent = false; },
-  me(){ return Net.seat; },
+  me(){ const st = Net.st; const v = st && E.victimOf ? E.victimOf(st,Net.seat) : null; if(v==null){ this.asSelf = false; return Net.seat; } return this.asSelf ? Net.seat : v; },
   st(){ return Net.st; },
   onState(){
     const st = this.st(); if(!st) return;
@@ -4010,6 +4021,7 @@ const Game = {
     const st = this.st(), me = this.me(); const out = [];
     if(st.winner!=null) return `<div class="prompt"><b>${st.winner===-1?'Empate':'🏆 Gana '+h(st.P[st.winner].name)}</b><span class="grow"></span><button class="btn" data-go="home">Salir</button></div>`;
     if(this.mode) return `<div class="prompt"><b>${h(this.mode.prompt)}</b><span class="grow"></span><button class="btn sm" data-g="cancelmode">Cancelar</button></div>`;
+    { const v = E.victimOf(st,Net.seat); if(v!=null) out.push(`<div class="prompt"><b>🧠 Controlas ${st.mc.scope==='turn'?'el turno':'el combate'} de ${h(st.P[v].name)}${this.asSelf?' (ahora actúas como tú)':''}</b><span class="grow"></span><button class="btn sm" data-g="mcself">${this.asSelf?'Actuar como '+h(st.P[v].name):'Actuar como yo'}</button></div>`); const c = E.ctrlBy(st,Net.seat); if(c!=null) out.push(`<div class="banner">🧠 ${h(st.P[c].name)} controla tu ${st.mc.scope==='turn'?'turno':'combate'}: toma tus decisiones</div>`); }
     for(const p of st.pend){
       if(p.s!==me){ out.push(`<div class="banner">Esperando a ${h(st.P[p.s].name)}: ${({mull:'decide su mano inicial',attack:'declara atacantes',block:'declara bloqueadores',discard:'descarta',legend:'regla de leyendas',cz:'decide si su comandante va a la zona de mando',tg:'elige objetivos',scry:'adivina o vigila',pick:'elige cartas',asktype:'elige un tipo de criatura',askcolor:'elige un color'})[p.k]||p.k}</div>`); continue; }
       const P = st.P[me];
@@ -4488,6 +4500,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+             <li><b>Controlar a otro jugador:</b> Secret of Bloodbending (su combate, o su turno entero si pagas el waterbend {10} adicional) y efectos tipo Mindslaver. Mientras dure, tú tomas sus decisiones desde tu dispositivo (ves su mano y actúas por él) y él no puede actuar; el botón «Actuar como yo» te deja responder con tus propias cartas.</li>
              <li><b>Repartir y mover contadores:</b> «reparte N contadores entre objetivos» abre una ventana con +/− por criatura; Forgotten Ancient mueve los que quieras a otras criaturas; Injertar (Graft) entra con sus contadores y pregunta si mueves uno a cada criatura que entra; Nesting Grounds mueve un contador entre permanentes.</li>
              <li><b>Efectos de cartas concretas:</b> más de 200 cartas con reglas propias ya se resuelven solas (exiliar «hasta que se vaya», regenerar, «si muere este turno, exíliala», volver al campo al morir, combate adicional, jugar cartas exiliadas este turno, preparar (plot), buscar en biblioteca y/o cementerio, condiciones de victoria, etc.).</li>
              <li><b>Vehículos y animar:</b> Tripular N (eliges criaturas con fuerza suficiente), «se convierte en criatura hasta el final del turno» para tierras, artefactos y vehículos. También bonificaciones de grupo con condición («con vuelo», «con fuerza 4 o más», «Árboles y Bosques»), «+1/+0 por cada…», doblar fuerza o contadores, contadores de habilidad (dañar dos veces, indestructible…), quitar todos los contadores y contrarrestar si es de un color.</li>
@@ -4541,6 +4554,7 @@ document.addEventListener('click',e=>{
     case 'askcolor': Game.send({k:'choose',pid:g.dataset.pid,v:g.dataset.v}); break;
     case 'unless': Game.send({k:'choose',pid:g.dataset.pid,v:g.dataset.v}); break;
     case 'castfree': Game.cardAct(g.dataset.id,'castfree',{dataset:{pay:'free',pid:g.dataset.pid}}); break;
+    case 'mcself': Game.asSelf = !Game.asSelf; Game.render && Game.render(); break;
     case 'divide': { const p = st.pend.find(x=>x.id===g.dataset.pid); if(p) Game.divideSheet(p); break; }
     case 'yesno': Game.send({k:'choose',pid:g.dataset.pid,v:g.dataset.v}); break;
     case 'asknum': { const el = document.getElementById('num_'+g.dataset.pid); Game.send({k:'choose',pid:g.dataset.pid,v:el?+el.value:0}); break; }
