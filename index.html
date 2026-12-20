@@ -535,6 +535,14 @@ const E = (() => {
 
   /* ---------- disparos ---------- */
   function trigLines(f){ return (f.text||'').split('\n').map((R,i)=>({i,l:stripAW(clean(R))})).filter(x=>/^(When|Whenever|At)\b/.test(x.l)); }
+  const isRB = (st,c) => { if(!c || c.zone!=='bf') return false; const P = st.P[c.ctl]; return !!P && P.rb===c.id && (P.ring||0)>0; };
+  function ringTrig(st,s,rb){
+    for(const id of st.bf){ const c = st.C[id]; if(c.ctl!==s || c.fd) continue; const f = face(st,c);
+      for(const t of trigLines(f)){ if(!/^Whenever the Ring tempts you\b/i.test(t.l)) continue;
+        if(/if you chose a creature other than [^,]+ as your Ring-bearer/i.test(t.l) && (rb==null || rb===id)) continue;
+        queue(st,c,t,undefined,{c:rb}); } }
+  }
+  function setRB(st,s,id){ const P = st.P[s]; P.rb = id; log(st,s,`💍 ${nm(st,s)} elige a ${cn(st,id)} como Portador del Anillo`); ringTrig(st,s,id); }
   function queue(st,c,t,ctl,ev){ st.tq.push({s:ctl ?? c.ctl, src:c.id, name:face(st,c).name, text:t.l, li:t.i, ev:ev||null}); }
   function nounMatch(st,c,f,noun,ctl,ref){
     let N = noun.trim(); let you = false, opp = false;
@@ -562,8 +570,9 @@ const E = (() => {
     for(const id of st.bf){
       const P = st.C[id]; if(P.fd) continue; const pf = face(st,P);
       for(const t of trigLines(pf)){
-        const m = t.l.match(/^Whenever (another |a |an |one or more )(.+?) enters\b/i); if(!m) continue;
-        if(new RegExp('^When(?:ever)? '+selfRe(pf),'i').test(t.l)) continue;
+        const orS = new RegExp('^Whenever '+selfRe(pf)+' or (?=another )','i'); const L2 = t.l.replace(orS,'Whenever '); const wasOr = L2!==t.l;
+        const m = L2.match(/^Whenever (another |a |an |one or more )(.+?) enters\b/i); if(!m) continue;
+        if(!wasOr && new RegExp('^When(?:ever)? '+selfRe(pf),'i').test(t.l)) continue;
         if(/another/i.test(m[1]) && id===c.id) continue;
         if(id===c.id && !/another/i.test(m[1]) && !nounMatch(st,c,f,m[2],P.ctl)) continue;
         if(nounMatch(st,c,f,m[2],P.ctl)) queue(st,P,t,undefined,{c:c.id});
@@ -895,6 +904,9 @@ const E = (() => {
         if((wm = s.match(/^if it's an? (.+?) card, you may put it onto the battlefield$/i)) && lastLook){ lastLook.q = wm[1].toLowerCase(); lastLook.dest = 'bf'; lastLook.up = true; lastLook.n = 1; lastLook.rest = 'stay'; return []; }
         if((wm = s.match(/^if you don't put (?:it|the card) onto the battlefield, put it into your hand$/i)) && lastLook){ lastLook.rest = 'hand'; return []; }
         if(/^if you search your library this way, shuffle$/i.test(s)) return [];
+        if(/^if this is the second time this ability has resolved this turn, the ring tempts you$/i.test(s)) return [{op:'tempt', second:true}];
+        if(/^if it was a legendary spell, the ring tempts you$/i.test(s)) return [{op:'tempt', legend:true}];
+        if((wm = s.match(/^if you chose a creature other than [^,]+ as your ring-bearer, (.+)$/i))){ const b0 = matchSentence(equalTo(wm[1])); if(b0) return b0; }
         if((wm = s.match(/^if you do, (.+)$/i))){ const prev = P.steps[P.steps.length-1]; const b0 = matchSentence(equalTo(wm[1])); if(!b0) return null; if(prev && prev.op==='pick'){ prev.up = true; b0.forEach(x=>x.needPicked = true); } return b0; }
         if(/^if you win, creatures that player controls don't untap during the player's next untap step$/i.test(s)) return [{op:'clashfreeze'}];
         if(/^sacrifice it unless you return another creature you control to its owner's hand$/i.test(s)) return [{op:'pick', zone:'bf', who:'you', q:'creature', n:1, up:true, other:true, dest:'quickling', desc:'Devuelve otra criatura a la mano o sacrificas esta'}];
@@ -967,6 +979,7 @@ const E = (() => {
       let m;
       if((m = s.match(/^target player draws (\w+) cards? and loses (\d+) life$/i))){ const ti = T({k:'player'}); return [{op:'draw', n:m[1], ti}, {op:'life', n:m[2], sign:-1, ti, same:true}]; }
       if((m = s.match(/^(?:that|the) tokens? gains? (haste|flying|trample|vigilance|lifelink)$/i)) && lastTok) return [{op:'tokkw', kw:m[1].toLowerCase()}];
+      if(/^the ring tempts you$/i.test(s)) return [{op:'tempt'}];
       if((m = s.match(/^earthbend (\d+|x)$/i))){ const ti = T({k:'perm', q:'land', ctl:'you'}); return [{op:'earthbend', n:m[1].toLowerCase()==='x'?'x':m[1], ti}]; }
       if((m = s.match(/^adapt (\d+)$/i))) return [{op:'adapt', n:+m[1]}];
       if(/^copy target instant or sorcery spell(?: you control)?$/i.test(s)){ const ti = T({k:'spell', q:'instant or sorcery'}); return [{op:'copyspell', ti}]; }
@@ -1403,7 +1416,7 @@ const E = (() => {
           for(const id of ids){ if(!ex && hasKw(st,st.C[id],'indestructible')) continue; move(st,id,ex?'ex':'gy'); lastDestroyed.push(id); k++; }
           D(`${ex?'Exilia':'Destruye'} ${k} permanente(s)`); break;
         }
-        case 'counter': { const o = st.stack.find(x=>x.sid===r.sid); if(o){ const ex = pl.steps.some(x=>x.op==='counterex'); D(`Contrarresta ${nameOf(o.card)}${ex?' y lo exilia':''}`); move(st,o.card,ex?'ex':'gy'); } break; }
+        case 'counter': { const o = st.stack.find(x=>x.sid===r.sid); if(o){ st.lastCountered = o.card; const ex = pl.steps.some(x=>x.op==='counterex'); D(`Contrarresta ${nameOf(o.card)}${ex?' y lo exilia':''}`); move(st,o.card,ex?'ex':'gy'); } break; }
         case 'payorelse': { const payer = ctx.ev && ctx.ev.p!=null ? ctx.ev.p : null; if(payer==null || payer===s || st.P[payer].lost){ const r2 = runPlan(st,s,{steps:stp.rest,needs:pl.needs,manual:[]},tg,ctx); done.push(...r2.done); break; }
           st.pend.push({id:pid(st), k:'unless', s:payer, n:stp.n, by:s, rest:stp.rest, needs:pl.needs, tg, ctx:{src:ctx.src||null, x:X, ev:ctx.ev||null}, cs:s, name:src?nameOf(src.id):'', desc:`Paga {${stp.n}} o ${nm(st,s)} ${src?'usa '+nameOf(src.id):'obtiene el efecto'}`}); D(`${nm(st,payer)} puede pagar {${stp.n}} para evitarlo`); break; }
         case 'transform': { if(!src || src.zone!=='bf') break; const d = st.defs[src.d]; if(!d || !d.back){ D('Esta carta no tiene otra cara'); break; } src.tf = !src.tf; inv(st); D(`${nameOf(src.id)} se transforma`); break; }
@@ -1575,6 +1588,16 @@ const E = (() => {
         case 'returnlater': { const ids = (stp.ti!=null && T) ? [T.id] : (ctx.picked && ctx.picked.length ? ctx.picked : lastExiled); if(!ids.length) break; (st.later = st.later||[]).push({s, ids:ids.slice(), what:'returnown'}); D('Volverán al campo al comienzo del próximo paso final'); break; }
         case 'later': { (st.later = st.later||[]).push({s, text:stp.text, src:ctx.src||null, name:src?nameOf(src.id):'Efecto retrasado', what:'text'}); D('Efecto retrasado hasta el próximo paso final'); break; }
         case 'becomeench': { if(!T || T.zone!=='bf') break; const f0 = face(st,T); T.over = Object.assign({}, f0, {type:'Enchantment'+(/—/.test(f0.type)?' — '+f0.type.split('—')[1].trim():''), pow:'', tou:''}); inv(st); D(`${f0.name} vuelve como encantamiento`); break; }
+        case 'tempt': {
+          if(stp.second){ if(!src) break; const k = 'r2:'+st.turn; src.res2 = src.res2 && src.res2.k===k ? {k, n:src.res2.n+1} : {k, n:1}; if(src.res2.n!==2) break; }
+          if(stp.legend){ const lc = st.lastCountered && st.C[st.lastCountered]; if(!lc || !isT(face(st,lc),'legendary')) break; }
+          const P = st.P[s]; P.ring = Math.min(4,(P.ring||0)+1);
+          D(`💍 El Anillo tienta a ${nm(st,s)} (nivel ${P.ring})`);
+          const cr = st.bf.filter(id=>{ const c = st.C[id]; return c.ctl===s && isT(face(st,c),'creature'); });
+          if(!cr.length){ P.rb = null; ringTrig(st,s,null); }
+          else if(cr.length===1) setRB(st,s,cr[0]);
+          else st.pend.push({id:pid(st),k:'pick',s,owner:s,zone:'bf',q:'creature',n:1,up:false,dest:'ringbearer',desc:'Elige tu Portador del Anillo'});
+          break; }
         case 'tokkw': { for(const id of (lastToks||[])){ const c = st.C[id]; if(c) (c.kw = c.kw||[]).push(stp.kw); } inv(st); break; }
         case 'earthbend': { if(!T || T.zone!=='bf') break; const f0 = face(st,T); T.over = Object.assign({}, f0, {type:(f0.type||'Land')+' Creature', pow:'0', tou:'0', kw:(f0.kw||[]).concat(['haste'])}); const k = stp.n==='x' ? XX : +stp.n; T.cnt['+1/+1'] = (T.cnt['+1/+1']||0) + k; T.since = -99; inv(st); D(`${f0.name} se convierte en criatura 0/0 con prisa y ${k} contador(es) +1/+1`); counterTrig(st,s,'+1/+1',k,T.id); break; }
         case 'adapt': { if(!src || src.zone!=='bf') break; if((src.cnt['+1/+1']||0)>0){ D('Ya tiene contadores: no se adapta'); break; } src.cnt['+1/+1'] = stp.n; inv(st); D(`Se adapta: ${stp.n} contador(es) +1/+1`); counterTrig(st,s,'+1/+1',stp.n,src.id); break; }
@@ -1637,7 +1660,7 @@ const E = (() => {
       }
       case 'fsdamage': if(!anyFS(st)) return enterStep(st,'damage'); combatDamage(st,true); break;
       case 'damage': combatDamage(st,false); break;
-      case 'ecombat': for(const id of [...st.bf]){ const c = st.C[id]; if(c.myr){ move(st,id,'ex'); } } break;
+      case 'ecombat': for(const id of [...st.bf]){ const c = st.C[id]; if(c.myr){ move(st,id,'ex'); } else if(c.ringSac){ c.ringSac = false; move(st,id,'gy'); log(st,c.ctl,`💍 ${nm(st,c.ctl)} sacrifica ${cn(st,id)} por bloquear al Portador del Anillo`); } } break;
       case 'main2': break;
       case 'end':
         for(const d of (st.delayed||[]).filter(d=>d.turn<=st.turn)){ const c = st.C[d.card]; if(!c) continue;
@@ -1820,6 +1843,7 @@ const E = (() => {
     for(const [S,p,dn] of hitPlayers){
       const f = face(st,S); const ev = {c:S.id, p, n:dn||0};
       for(const t of trigLines(f)) if(new RegExp('^Whenever '+selfRe(f)+' deals combat damage to a player','i').test(t.l)) queue(st,S,t,undefined,ev);
+      if(isRB(st,S) && st.P[S.ctl].ring>=4) st.tq.push({s:S.ctl, src:S.id, name:'El Anillo', text:'Whenever your Ring-bearer deals combat damage to a player, each opponent loses 3 life.', li:-21});
       for(const id of st.bf){ const P = st.C[id]; if(P.fd) continue; for(const t of trigLines(face(st,P))){ const m = t.l.match(/^Whenever (?:a|one or more) (.+?) deals? combat damage to (?:a player|an opponent|one of your opponents)/i); if(m && id!==S.id && nounMatch(st,S,f,m[1],P.ctl)){ if(/^Whenever one or more/i.test(t.l)){ const k = id+':'+t.i; (oneMore[k] = oneMore[k] || {P, t, ids:[], p}).ids.push(S.id); } else queue(st,P,t,undefined,ev); } } }
     }
     for(const k in oneMore){ const o = oneMore[k]; queue(st,o.P,o.t,undefined,{ids:uniq(o.ids), c:o.ids[0], p:o.p}); }
@@ -2075,6 +2099,7 @@ const E = (() => {
     for(const x of list){
       const c = st.C[x.c], f = face(st,c);
       for(const t of trigLines(f)) if(new RegExp('^Whenever '+selfRe(f)+' (?:attacks|and at least|becomes tapped)','i').test(t.l)) queue(st,c,t,undefined,{c:c.id});
+      if(isRB(st,c) && st.P[c.ctl].ring>=2) st.tq.push({s:c.ctl, src:c.id, name:'El Anillo', text:'Whenever your Ring-bearer attacks, draw a card, then discard a card.', li:-20});
     }
     for(const id of st.bf){ const P = st.C[id]; if(P.fd) continue; const pf = face(st,P);
       for(const t of trigLines(pf)){
@@ -2101,6 +2126,7 @@ const E = (() => {
       if(def!==a.s) return 'Esa criatura no te ataca a ti';
       const an = face(st,A).name;
       if(unblockable(st,A)) return `${an} no puede ser bloqueada`;
+      if(isRB(st,A) && power(st,B)>power(st,A)) return `${an} es Portador del Anillo: no la bloquean criaturas con más fuerza`;
       if(hasKw(st,A,'flying') && !hasKw(st,B,'flying') && !hasKw(st,B,'reach')) return `${an} vuela: solo la bloquean criaturas con vuelo o alcance`;
       if(protects(st,A,face(st,B))) return `${an} tiene protección contra ${bn}`;
       if(hasKw(st,A,'shadow') && !hasKw(st,B,'shadow')) return `${an} tiene sombra`;
@@ -2114,7 +2140,7 @@ const E = (() => {
     }
     for(const aid in per){ const A = st.C[aid]; if((hasKw(st,A,'menace') || selfLine(face(st,A),"can't be blocked except by two or more")) && per[aid]<2) return `${face(st,A).name} tiene amenaza: necesita 2 o más bloqueadores`; }
     st.pend.splice(i,1);
-    for(const x of list){ const B = st.C[x.c], A = st.C[x.a]; B.blk = A.id; A.blocked = true; }
+    for(const x of list){ const B = st.C[x.c], A = st.C[x.a]; B.blk = A.id; A.blocked = true; if(isRB(st,A) && st.P[A.ctl].ring>=3){ B.ringSac = true; } }
     inv(st);
     log(st,a.s, list.length ? `${nm(st,a.s)} bloquea: ${list.map(x=>`${cn(st,x.c)} → ${cn(st,x.a)}`).join(', ')}` : `${nm(st,a.s)} no bloquea`);
     for(const x of list){
@@ -2168,6 +2194,7 @@ const E = (() => {
       if(p.dest==='libtop'){ P.lib = P.lib.filter(x=>!ids.includes(x)); if(p.shuffle) shuffle(P.lib, rng(a.id)); P.lib.unshift(...ids); }
       else if(p.dest==='copytok'){ for(const id of ids){ const C = st.C[id]; for(let q=0;q<(p.cnt||1);q++){ const nid = 't'+(++st.nid); const t = st.C[nid] = newCard(nid,C.d,p.s); t.tok = true; t.zone = 'lib'; t.tf = C.tf; move(st,nid,'bf',{ctl:p.s, tapped:!!p.tap}); } } }
       else if(p.dest==='keep'){ }
+      else if(p.dest==='ringbearer'){ if(ids[0]) setRB(st,p.s,ids[0]); }
       else if(p.dest==='flicker'){ for(const id of ids){ const c = st.C[id]; const own = c.own; move(st,id,'ex'); move(st,id,'bf',{ctl:own}); } log(st,p.s,`⚙ ${ids.length} permanente(s) parpadean`); }
       else if(p.dest==='quickling'){ if(ids.length) move(st,ids[0],'hand'); else if(p.src && st.C[p.src] && st.C[p.src].zone==='bf'){ move(st,p.src,'gy'); log(st,p.s,`${nm(st,p.s)} sacrifica ${cn(st,p.src)}`); } }
       else if(p.dest==='sylvan'){ const P0 = st.P[p.s]; for(const id of ids.slice().reverse()){ P0.hand.splice(P0.hand.indexOf(id),1); st.C[id].zone = 'lib'; P0.lib.unshift(id); } const pay = Math.max(0, 2 - ids.length); if(pay){ P0.life -= 4*pay; log(st,p.s,`${nm(st,p.s)} paga ${4*pay} vidas por quedarse ${pay} carta(s)`); } }
@@ -3326,6 +3353,7 @@ const Game = {
     const b = Object.entries(c.cnt).filter(([k,v])=>v && k!=='loyalty' && k!=='defense').map(([k,v])=>`<i>${h(k)}×${v}</i>`);
     if(c.att){ const T = st.C[c.att]; if(T) b.push(`<i>⚓ ${h(E.face(st,T).name.split(',')[0])}</i>`); }
     if(c.ctl!==c.own) b.push(`<i>de ${h(st.P[c.own].name)}</i>`);
+    if(c.zone==='bf' && st.P[c.ctl] && st.P[c.ctl].rb===c.id && st.P[c.ctl].ring) b.push(`<i title="Portador del Anillo: legendario; no la bloquean criaturas con más fuerza${st.P[c.ctl].ring>=2?'; al atacar roba y descarta':''}${st.P[c.ctl].ring>=3?'; quien la bloquee sacrifica esa criatura al final del combate':''}${st.P[c.ctl].ring>=4?'; si hace daño de combate a un jugador, cada oponente pierde 3':''}">💍 Portador del Anillo</i>`);
     if(c.goad) b.push(`<i title="Incitada: tiene que atacar a otro jugador">⚔ incitada por ${h(st.P[c.goad.by].name)}</i>`);
     { const pr = E.protOf ? E.protOf(st,c) : []; if(pr.length) b.push(`<i>🛡 ${pr.map(x=>({W:'blanco',U:'azul',B:'negro',R:'rojo',G:'verde'})[x]||x).join(', ')}</i>`); }
     if(c.exl) b.push('<i>se exilia si deja el campo</i>');
@@ -3349,7 +3377,7 @@ const Game = {
       <div class="ph"><button class="stat" data-player="${s}" style="font-size:14px">${p.lost?'☠ ':''}<span class="nm">${h(p.name)}</span></button>
         <button class="life" data-player="${s}" style="background:none;border:0">${p.life}</button>
         ${p.poison?`<span class="stat">☣ ${p.poison}</span>`:''}${cdmg.join('')}${pc}
-        ${st.monarch===s?'<span class="stat">👑</span>':''}
+        ${st.monarch===s?'<span class="stat">👑</span>':''}${p.ring?`<span class="stat" title="Nivel del Anillo">💍 ${p.ring}</span>`:''}
         <span class="grow"></span>
         ${s!==me?`<span class="back" style="--cw:26px;border-width:2px;background:${backCSS(lk.sleeve)}" title="Cartas en la mano"><b style="font-size:11px">✋${p.hand.length}</b></span>`:''}
         <button class="back" data-zone="lib" data-seat="${s}" aria-label="Biblioteca de ${h(p.name)}" style="--cw:26px;border-width:2px;background:${backCSS(lk.sleeve)}"><b style="font-size:11px">${p.lib.length}</b></button>
@@ -3845,6 +3873,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+             <li><b>El Anillo te tienta:</b> sube el nivel (💍 junto a tu vida), eliges Portador y se aplican sus 4 habilidades: no la bloquean criaturas con más fuerza, al atacar robas y descartas, quien la bloquea sacrifica esa criatura al final del combate, y al dañar a un jugador cada oponente pierde 3. También Earthbend, Adapt, Spree/Tiered y copiar hechizos.</li>
            </ul></li>
          <li><b>Manual (✋):</b> lo que tiene condiciones raras, cambia reglas o el motor no entiende; el aviso de resolución te dice qué falta. Para fichas o copias a mano usa «Crear fichas».</li></ul>`);
     }});
