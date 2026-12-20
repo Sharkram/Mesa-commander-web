@@ -1,22 +1,15 @@
 # Añade a cartas_mesa.json las dos mitades de las cartas partidas y aventura (coste, tipo, texto) desde Scryfall.
-import json, urllib.request
-UA = {'User-Agent':'MesaCommander/1.0', 'Accept':'application/json'}
-def get(u): return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=300).read()
-lst = json.loads(get('https://api.scryfall.com/bulk-data'))
-print({k:lst[k] for k in lst if k!='data'})
-items = lst.get('data', [])
-meta = next((x for x in items if x.get('type')=='oracle_cards'), None) or next((x for x in items if x.get('type')=='default_cards'), None)
-print('bulk:', meta)
-uri = meta.get('download_uri') or meta.get('uri_download') or next((v for k,v in meta.items() if isinstance(v,str) and v.startswith('https://') and ('.json' in v)), None)
-if not uri or 'api.scryfall.com/bulk-data/' in uri:
-    det = json.loads(get(meta['uri'])) if meta.get('uri') else {}
-    print('detalle:', det)
-    uri = det.get('download_uri') or next((v for k,v in det.items() if isinstance(v,str) and v.endswith('.json')), None)
+import json, gzip, urllib.request
+UA = {'User-Agent':'MesaCommander/1.0', 'Accept':'*/*'}
+def get(u): return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=600).read()
+items = json.loads(get('https://api.scryfall.com/bulk-data')).get('data', [])
+meta = next(x for x in items if x.get('type')=='oracle_cards')
+uri = meta.get('download_uri') or meta.get('jsonl_download_uri')
 raw = get(uri)
-if raw[:2] == b'\x1f\x8b':
-    import gzip; raw = gzip.decompress(raw)
-cards = json.loads(raw)
-seen = set(); cards = [c for c in cards if not (c['name'] in seen or seen.add(c['name']))]
+if raw[:2] == b'\x1f\x8b': raw = gzip.decompress(raw)
+txt = raw.decode('utf-8').strip()
+cards = json.loads(txt) if txt.startswith('[') else [json.loads(l) for l in txt.splitlines() if l.strip()]
+print('cartas scryfall:', len(cards))
 LAY = {'split','adventure','flip','prepare'}
 faces = {}
 for c in cards:
