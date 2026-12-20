@@ -1037,7 +1037,7 @@ const E = (() => {
     if(pk.zone==='gy') return P.gy.filter(ok);
     if(pk.zone==='bf') return st.bf.filter(id=>st.C[id].ctl===p && ok(id));
     if(pk.zone==='bfgy') return [...st.bf.filter(id=>st.C[id].ctl===p && ok(id)), ...P.gy.filter(ok)];
-    if(pk.zone==='allbfgy'){ const mine = st.bf.filter(id=>st.C[id].ctl===p && ok(id)), other = st.bf.filter(id=>st.C[id].ctl!==p && ok(id)); return [...mine, ...other, ...P.gy.filter(ok), ...st.order.filter(o=>o!==p).flatMap(o=>st.P[o].gy.filter(ok))]; }
+    if(pk.zone==='allbfgy'){ const mine = st.bf.filter(id=>st.C[id].ctl===p && ok(id)), other = st.bf.filter(id=>st.C[id].ctl!==p && ok(id)); return [...mine, ...other]; }
     return [];
   }
   function modesOf(text){ const pl = planOf(text,{}); return pl.modes.length ? {list:pl.modes, max:Math.min(pl.modeMax||1, pl.modes.length)} : null; }
@@ -3196,7 +3196,7 @@ const Game = {
       <div class="sec">Habituales</div><div class="acts">${TOKENS.map((t,i)=>`<button class="btn sm" data-a="preset" data-i="${i}">${h(t.name)}${t.pow!=null?` ${t.pow}/${t.tou}`:''}</button>`).join('')}</div>
       <div class="sec">Copia de una carta</div>
       ${(()=>{ const st = Net.st; if(!st || !st.bf) return ''; const me = Net.seat; const nmOf = id => E.face(st,st.C[id]).name;
-        const grp = [['Tus permanentes', st.bf.filter(id=>st.C[id].ctl===me)], ['Permanentes de otros', st.bf.filter(id=>st.C[id].ctl!==me)], ['Tu cementerio', (st.P[me]&&st.P[me].gy)||[]], ['Exilio', st.order.flatMap(p=>st.P[p].ex||[])]]
+        const grp = [['Tus permanentes', st.bf.filter(id=>st.C[id].ctl===me)], ['Permanentes de otros', st.bf.filter(id=>st.C[id].ctl!==me)]]
           .map(([t,l])=>[t, l.filter(id=>!st.C[id].fd)]).filter(([t,l])=>l.length);
         return grp.length ? grp.map(([t,l])=>`<p class="small mute" style="margin:6px 0 2px">${t}</p><div class="acts">${l.map(id=>`<button class="btn sm" data-a="copyof" data-id="${h(id)}">${h(nmOf(id))}${st.C[id].tok?' (ficha)':''}</button>`).join('')}</div>`).join('') : '<p class="small mute">No hay cartas que copiar.</p>'; })()}
       <div class="sec">Personalizada</div>
