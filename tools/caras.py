@@ -6,8 +6,13 @@ lst = json.loads(get('https://api.scryfall.com/bulk-data'))
 print({k:lst[k] for k in lst if k!='data'})
 items = lst.get('data', [])
 meta = next((x for x in items if x.get('type')=='oracle_cards'), None) or next((x for x in items if x.get('type')=='default_cards'), None)
-print('bulk:', meta and {k:meta.get(k) for k in ('type','download_uri','size')})
-raw = get(meta['download_uri'])
+print('bulk:', meta)
+uri = meta.get('download_uri') or meta.get('uri_download') or next((v for k,v in meta.items() if isinstance(v,str) and v.startswith('https://') and ('.json' in v)), None)
+if not uri or 'api.scryfall.com/bulk-data/' in uri:
+    det = json.loads(get(meta['uri'])) if meta.get('uri') else {}
+    print('detalle:', det)
+    uri = det.get('download_uri') or next((v for k,v in det.items() if isinstance(v,str) and v.endswith('.json')), None)
+raw = get(uri)
 if raw[:2] == b'\x1f\x8b':
     import gzip; raw = gzip.decompress(raw)
 cards = json.loads(raw)
