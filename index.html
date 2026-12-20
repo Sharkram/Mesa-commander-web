@@ -876,7 +876,8 @@ const E = (() => {
     }
     if(spec.k==='player' || spec.k==='any') for(const p of alive(st)) if(!(spec.opp && p===s)) out.push({p});
     if(spec.k==='gy') for(const p of (spec.any ? alive(st) : [s])) for(const id of st.P[p].gy) if(qual(st,st.C[id],spec.q)) out.push({c:id});
-    if(spec.k==='spell') for(const o of st.stack) if(o.k==='spell' && (!spec.q || qual(st,st.C[o.card],spec.q))) out.push({sid:o.sid});
+    if(spec.k==='spell') for(const o of st.stack) if(o.k==='spell' && (!spec.q || spec.q.split(/ or /).some(q=>qual(st,st.C[o.card],q))) && (!spec.perm || isPerm(face(st,st.C[o.card]))) && (spec.ctl!=='you' || o.s===s)) out.push({sid:o.sid});
+    if(spec.k==='ability') for(const o of st.stack) if(o.k!=='spell' && (spec.ctl!=='you' || o.s===s)) out.push({sid:o.sid});
     return out;
   }
   function tokenDef(desc,withKw,x){
@@ -1858,6 +1859,15 @@ const E = (() => {
   cx('bloodbend2', /^if this spell's additional cost was paid, you control that player during their next turn instead$/i, [], ()=>{});
   cx('mindslaver', /^you control target player during that player's next turn$/i, [{k:'player'}], (z)=>{ const p = z.R[0] && z.R[0].p; if(p==null || p===z.s) return; z.st.mc = {victim:p, by:z.s, scope:'turn', turn:null}; z.D(`${nm(z.st,z.s)} controlará el próximo turno de ${nm(z.st,p)}`); });
   cx('exileself', /^exile ~$/i, [], (z)=>{ z.st._exSelf = true; });
+  cx('copyab', /^copy target (activated or triggered|activated|triggered) ability you control$/i, [{k:'ability', ctl:'you'}], (z)=>{ const r = z.R[0]; const o = r && z.st.stack.find(x=>x.sid===r.sid && x.k!=='spell'); if(!o) return; z.st.stack.push(Object.assign({}, o, {sid:pid(z.st), copy:true})); z.D(`Copia la habilidad de ${o.name}`); });
+  cx('copyab2', /^you may choose new targets for the copy$/i, [], ()=>{});
+  cx('counterab', /^counter target (activated or triggered|activated|triggered) ability$/i, [{k:'ability'}], (z)=>{ const r = z.R[0]; const o = r && z.st.stack.find(x=>x.sid===r.sid && x.k!=='spell'); if(!o) return; z.st.stack.splice(z.st.stack.indexOf(o),1); z.D(`Contrarresta la habilidad de ${o.name}`); });
+  cx('copyperm', /^copy target permanent spell you control$/i, [{k:'spell', q:'', perm:true, ctl:'you'}], (z)=>{ const r = z.R[0]; const o = r && z.st.stack.find(x=>x.sid===r.sid && x.k==='spell'); if(!o) return; const cid = 't'+(++z.st.nid); const cc = z.st.C[cid] = newCard(cid,z.st.C[o.card].d,z.s); cc.tok = true; cc.zone = 'stack'; z.st.stack.push(Object.assign({}, o, {sid:pid(z.st), card:cid, s:z.s, copy:true, permCopy:true})); z.D(`Copia ${cn(z.st,o.card)} (la copia será una ficha)`); });
+  cx('copybecomestoken', /^the copy becomes a token$/i, [], ()=>{});
+  cx('copyspellyou', /^copy target instant or sorcery spell you control$/i, [{k:'spell', q:'instant or sorcery', ctl:'you'}], (z)=>{ const r = z.R[0]; const o = r && z.st.stack.find(x=>x.sid===r.sid && x.k==='spell'); if(!o) return; const cid = 't'+(++z.st.nid); const cc = z.st.C[cid] = newCard(cid,z.st.C[o.card].d,z.s); cc.tok = true; cc.zone = 'stack'; z.st.stack.push(Object.assign({}, o, {sid:pid(z.st), card:cid, s:z.s, copy:true})); z.D(`Copia ${cn(z.st,o.card)}`); });
+  cx('mizzix', /^exile target card that's an instant or sorcery from your graveyard\. for each card exiled this way, copy it, and you may cast the copy without paying its mana cost$/i, [], ()=>[{op:'pick', zone:'gy', who:'you', q:'instant or sorcery', n:1, dest:'castcopy', desc:'Elige el instantáneo o conjuro que copiar'}]);
+  cx('clonesaga', /^when you next cast a creature spell this turn, copy it, except the copy isn't legendary$/i, [], (z)=>{ z.st.P[z.s].copyNextCre = {turn:z.st.turn}; z.D('Copiará su siguiente hechizo de criatura de este turno'); });
+  cx('mirari', /^until end of turn, whenever you cast an instant or sorcery spell, copy it\. you may choose new targets for the copy$/i, [], (z)=>{ z.st.P[z.s].copyAll = {turn:z.st.turn}; z.D('Este turno copiará cada instantáneo o conjuro que lance'); });
 
   function runPlan(st,s,pl,tg,ctx){
     const done = []; tg = Array.isArray(tg) ? tg : []; let tuck7 = false, XX2 = null, clashWon = null;
@@ -2429,7 +2439,7 @@ const E = (() => {
         else if(/octopus/.test(g)){ makeTokens(st,G,{name:'Octopus',type:'Token Creature — Octopus',pow:'8',tou:'8',colors:['U']},1,false); log(st,G,`🎁 ${st.P[G].name} recibe el regalo: una ficha de Pulpo 8/8`); }
         else if(/extra turn/.test(g)){ (st.extra = st.extra||[]).push(G); log(st,G,`🎁 ${st.P[G].name} recibe el regalo: un turno extra después de este`); } }
       st.lastRes = {s:o.s,name:f.name,text:f.text,x:o.x,n:st.seq+1};
-      if(isPerm(f) && !o.copy){
+      if(isPerm(f) && (!o.copy || o.permCopy)){
         if(isT(f,'aura')){
           const T = o.tgt && st.C[o.tgt];
           if(!T || T.zone!=='bf'){ log(st,o.s,`${f.name} no se resuelve: su objetivo ya no es legal`); c.zone='stack'; move(st,c.id,'gy'); return; }
@@ -2580,6 +2590,11 @@ const E = (() => {
     if(!P.spT || P.spT.turn!==st.turn) P.spT = {turn:st.turn, n:0}; P.spT.n++;
     castTrig(st,c,s,from);
     if(!isT(f,'creature')) for(const id of st.bf){ const q = st.C[id]; if(q.ctl===s && isT(face(st,q),'creature') && hasKw(st,q,'prowess')){ q.tmp.p++; q.tmp.t++; } }
+    { const cpCre = P.copyNextCre && P.copyNextCre.turn===st.turn && isT(f,'creature') && !a.isCopy; const cpAll = P.copyAll && P.copyAll.turn===st.turn && (isT(f,'instant')||isT(f,'sorcery')) && !a.isCopy; const storm = /(^|\n)Storm\b/.test(f.text||'') ? Math.max(0,((P.spT && P.spT.turn===st.turn) ? P.spT.n : 1) - 1) : 0;
+      const mk = (extra) => { const cid = 't'+(++st.nid); const cc = st.C[cid] = newCard(cid,c.d,s); cc.tok = true; cc.zone = 'stack'; st.stack.push(Object.assign({sid:pid(st),k:'spell',card:cid,s,x:X,tgt:a.tgt||null,side,tg:tgs,modes,copy:true,cast:{from:'copy',spent:{},free:true}}, extra||{})); return cc; };
+      if(cpCre){ P.copyNextCre = null; const cc = mk({permCopy:true}); const b0 = face(st,cc); cc.over = Object.assign({}, b0, {type:String(b0.type||'').replace(/Legendary /,'')}); log(st,s,`⚙ Copia ${f.name} (la copia no es legendaria)`); }
+      if(cpAll){ mk(); log(st,s,`⚙ Copia ${f.name}`); }
+      for(let k=0;k<storm;k++) mk(); if(storm) log(st,s,`⚙ Tormenta: ${storm} copia(s) de ${f.name}`); }
     if(doCopy){ P.copyNext = null; const cid = 't'+(++st.nid); const cc = st.C[cid] = newCard(cid,c.d,s); cc.tok = true; cc.zone = 'stack'; st.stack.push({sid:pid(st),k:'spell',card:cid,s,x:X,tgt:a.tgt||null,side,tg:tgs,modes,copy:true,cast:{from:'copy',spent:{},free:true}}); log(st,s,`⚙ Copia ${f.name} (mismos objetivos)`); }
     if(pf && pf.exileAfter){ const so = st.stack.find(o=>o.card===c.id); if(so) so.exileAfter = true; }
     for(const id0 of Object.keys(st.C)){ if(st.C[id0].castFreeGy) st.C[id0].castFreeGy = false; }
@@ -2791,6 +2806,7 @@ const E = (() => {
       if(p.dest==='libtop'){ P.lib = P.lib.filter(x=>!ids.includes(x)); if(p.shuffle) shuffle(P.lib, rng(a.id)); P.lib.unshift(...ids); }
       else if(p.dest==='copytok'){ for(const id of ids){ const C = st.C[id]; for(let q=0;q<(p.cnt||1);q++){ const nid = 't'+(++st.nid); const t = st.C[nid] = newCard(nid,C.d,p.s); t.tok = true; t.zone = 'lib'; t.tf = C.tf; move(st,nid,'bf',{ctl:p.s, tapped:!!p.tap}); } } }
       else if(p.dest==='keep'){ }
+      else if(p.dest==='castcopy'){ for(const id of ids){ move(st,id,'ex'); st.pend.push({id:pid(st),k:'castfree',s:p.s,ids:[id],exileAfter:true,desc:'Puedes lanzar la copia sin pagar su coste'}); } }
       else if(p.dest==='clone'){ const C = st.C[p.src]; if(C){ C.cloneWait = false; if(ids[0] && C.zone==='bf'){ C.over = cloneFace(st,C,st.C[ids[0]],p.exc); inv(st); const cf = C.over; if(isT(cf,'planeswalker')) C.cnt.loyalty = num(cf.loy); log(st,p.s,`${face0(st,C).name||'La carta'} entra como copia de ${cn(st,ids[0])}`); } if(C.zone==='bf'){ etbRepl(st,C,{tapped:C.tap}); etbTrig(st,C); } } }
       else if(p.dest==='ringbearer'){ if(ids[0]) setRB(st,p.s,ids[0]); }
       else if(p.dest==='flicker'){ for(const id of ids){ const c = st.C[id]; const own = c.own; move(st,id,'ex'); move(st,id,'bf',{ctl:own}); } log(st,p.s,`⚙ ${ids.length} permanente(s) parpadean`); }
@@ -4500,6 +4516,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+             <li><b>Copiar:</b> copiar una habilidad activada o disparada de la pila (Lithoform Engine), contrarrestar habilidades (Brokers Confluence), copiar hechizos de permanente (la copia es una ficha), Tormenta, Mizzix's Mastery, The Clone Saga y The Mirari Conjecture.</li>
              <li><b>Controlar a otro jugador:</b> Secret of Bloodbending (su combate, o su turno entero si pagas el waterbend {10} adicional) y efectos tipo Mindslaver. Mientras dure, tú tomas sus decisiones desde tu dispositivo (ves su mano y actúas por él) y él no puede actuar; el botón «Actuar como yo» te deja responder con tus propias cartas.</li>
              <li><b>Repartir y mover contadores:</b> «reparte N contadores entre objetivos» abre una ventana con +/− por criatura; Forgotten Ancient mueve los que quieras a otras criaturas; Injertar (Graft) entra con sus contadores y pregunta si mueves uno a cada criatura que entra; Nesting Grounds mueve un contador entre permanentes.</li>
              <li><b>Efectos de cartas concretas:</b> más de 200 cartas con reglas propias ya se resuelven solas (exiliar «hasta que se vaya», regenerar, «si muere este turno, exíliala», volver al campo al morir, combate adicional, jugar cartas exiliadas este turno, preparar (plot), buscar en biblioteca y/o cementerio, condiciones de victoria, etc.).</li>
