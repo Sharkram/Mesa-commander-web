@@ -472,7 +472,7 @@ const E = (() => {
     const c = st.C[id]; if(!c || c.zone==='out') return;
     if(c.exl && c.zone==='bf' && to!=='ex' && to!=='bf') to = 'ex';
     const from = c.zone; const fBefore = face(st,c); const ctlBefore = c.ctl; const wasCreature = isT(fBefore,'creature');
-    const lk = from==='bf' && wasCreature ? {pow:power(st,c), tou:tough(st,c)} : null;
+    const lk = from==='bf' && wasCreature ? {pow:power(st,c), tou:tough(st,c), cnt:Object.assign({},c.cnt)} : null;
     detach(st,c); inv(st);
     if(from==='bf'){
       for(const oid of st.bf){ const x = st.C[oid]; if(x.blk===id) x.blk = null; }
@@ -543,6 +543,15 @@ const E = (() => {
       }
     }
   }
+  function counterTrig(st,s,kind,n,cid){
+    if(!n || !/^[+-]1\/[+-]1$/.test(kind)) return; const c = st.C[cid]; if(!c) return;
+    for(const id of st.bf){ const P = st.C[id]; if(P.fd || P.ctl!==s) continue;
+      for(const t of trigLines(face(st,P))){ const m = t.l.match(/^Whenever you put one or more ([+-]1\/[+-]1) counters on (a creature you control|a creature|a permanent you control|a permanent)/i); if(!m || m[1]!==kind) continue;
+        if(/you control/i.test(m[2]) && c.ctl!==s) continue; if(/do this only once each turn/i.test(t.l)){ P.once = P.once||{}; if(P.once[t.i]===st.turn) continue; P.once[t.i] = st.turn; } queue(st,P,t,undefined,{c:cid, n}); } } }
+  function lifeTrig(st,p,d){
+    const re = d>0 ? /^Whenever you gain life\b/i : /^Whenever you lose life\b/i; let k = 0;
+    for(const id of st.bf){ const P = st.C[id]; if(P.fd || P.ctl!==p) continue; for(const t of trigLines(face(st,P))) if(re.test(t.l)){ queue(st,P,t,undefined,{n:Math.abs(d), p}); k++; } }
+    return k; }
   function diesTrig(st,c,f,ctl,lk){
     const ev = Object.assign({c:c.id}, lk||{});
     for(const t of trigLines(f)) if(new RegExp('^When(?:ever)? '+selfRe(f)+' dies','i').test(t.l)) st.tq.push({s:ctl,src:c.id,name:f.name,text:t.l,li:t.i,ev});
@@ -845,6 +854,9 @@ const E = (() => {
       { let wm;
         if(/^if it would leave the battlefield, exile it instead of putting it anywhere else$/i.test(s) && lastTi!=null) return [{op:'exileifleaves', ti:lastTi, same:true}];
         if(/^if that spell would be put into (?:your|a) graveyard, exile it instead$/i.test(s)) return [{op:'exileafter'}];
+        if(/^(?:then )?if you have no cards in hand, you lose the game$/i.test(s)) return [{op:'loseself', cond:'you have no cards in hand'}];
+        if((wm = s.match(/^if it had (?:a|one or more) (-1\/-1|\+1\/\+1) counters? on it, (.+)$/i))){ const b0 = matchSentence(wm[2]); if(!b0) return null; b0.forEach(x=>x.cond = 'evcnt:'+wm[1]); return b0; }
+        if((wm = s.match(/^if its toughness was less than 1, (.+)$/i))){ const b0 = matchSentence(wm[1]); if(!b0) return null; b0.forEach(x=>x.cond = 'evtou<1'); return b0; }
         if(/^for each card exiled this way, copy it, and you may cast the copy without paying its mana cost$/i.test(s) && lastTi!=null) return [{op:'copycastfree', ti:lastTi, same:true}];
         if(/^if that spell is countered this way, exile it instead of putting it into its owner's graveyard$/i.test(s)) return [{op:'counterex'}];
         if((wm = s.match(/^if a creature is destroyed this way, you gain life equal to its toughness$/i))) return [{op:'life', n:'x', sign:1, who:'you', xq:'@destroyedtou'}];
@@ -879,6 +891,8 @@ const E = (() => {
       if((m = s.match(/^put (?:a|an|one) (.+?) counter on (~|it|this creature) for each time it was kicked$/i))) return `put x ${m[1]} counters on ${m[2]}, where x is the number of @kicked*1`;
       if((m = s.match(/^create that many (.+?) tokens?$/i))) return `create x ${m[1]} tokens, where x is the number of @evn`;
       if(/^(?:you )?gain that much life$/i.test(s)) return 'you gain x life, where x is the number of @evn';
+      if(/^(?:you may )?draw that many cards$/i.test(s)) return 'draw x cards, where x is the number of @evn';
+      if(/^discard that many cards$/i.test(s)) return 'discard x cards, where x is the number of @evn';
       if((m = s.match(/^(?:you )?gain life equal to (?:that creature's|its) (power|toughness)$/i))) return `you gain x life, where x is the number of @ev${m[1].toLowerCase()==='power'?'pow':'tou'}`;
       if(/^it deals damage equal to its power to each opponent$/i.test(s)) return '~ deals x damage to each opponent, where x is the number of @evpow';
       if((m = s.match(/^draw cards equal to the greatest power among (.+?) you control$/i))) return `draw x cards, where x is the number of @maxpow:${m[1]}`;
@@ -903,6 +917,7 @@ const E = (() => {
     }
     function matchSentence2(s){
       let m;
+      if((m = s.match(/^(destroy|exile|tap|untap) (it|that creature|that permanent)$/i)) && lastTi!=null) return [{op:m[1].toLowerCase(), ti:lastTi, same:true, bfOnly:true}];
       if((m = s.match(/^(~) and (.+?) you control each get ([+-](?:\d+|x))\/([+-](?:\d+|x)) until end of turn$/i))) return [{op:'pump', p:m[3], t:m[4], kw:[], self:true}, {op:'pump', p:m[3], t:m[4], kw:[], all:true, other:true, q:m[2].toLowerCase()}];
       if(/^exile target card that's an instant or sorcery from your graveyard$/i.test(s)){ const ti = T({k:'gy', q:'instant or sorcery'}); return [{op:'exile', ti, gyx:true}]; }
       if(/^iridian|^destroy each creature that isn't all colors$/i.test(s)) return [{op:'destroyall', spec:{q:'creature'}, notAllColors:true}];
@@ -916,6 +931,7 @@ const E = (() => {
       if((m = s.match(/^~ deals damage equal to that creature's power to (any target|target .+)$/i)) && (lastPick || P.steps.some(x=>x.op==='pick' && x.dest==='gy'))){ const sp = /any target/i.test(m[1]) ? {k:'any'} : tg(null, m[1].replace(/^target /i,'')); if(!sp) return null; return [{op:'dmg', n:'x', ti:T(sp), xq:'@pickedpow'}]; }
       if(/^you gain x life and draw x cards, where x is that creature's power$/i.test(s) && (lastPick || P.steps.some(x=>x.op==='pick' && x.dest==='gy'))) return [{op:'life', n:'x', sign:1, who:'you', xq:'@pickedpow'}, {op:'draw', n:'x', who:'you', xq:'@pickedpow'}];
       if(/^choose a number between 0 and 10$/i.test(s)) return [{op:'asknum', min:0, max:10}];
+      if(/^discard x cards$/i.test(s)) return [{op:'pick', zone:'hand', who:'you', q:'', n:'x', dest:'gy', desc:'Descarta'}];
       if(/^destroy all creatures with power greater than or equal to the chosen number$/i.test(s)) return [{op:'destroyall', spec:{q:'creature'}, powMinNum:true}];
       if((m = s.match(/^target opponent gets an emblem with "(.+)"$/i))){ const ti = T({k:'player', opp:true}); return [{op:'emblemto', ti, text:m[1]}]; }
       if((m = s.match(/^until end of turn, target creature gains "if this creature would deal combat damage to a player, prevent that damage\. this creature's controller and that player each draw half that many cards, rounded down\."$/i))){ const ti = T({k:'perm', q:'creature', ctl:null}); return [{op:'sokrates', ti}]; }
@@ -1266,6 +1282,8 @@ const E = (() => {
       else if((m = c.match(/\{([wubrg])\}\{[wubrg]\} was spent/))){ const ci = (src && src.cast) || ctx.cast; const k = m[1].toUpperCase(); v = !!ci && ((ci.spent||{})[k]||0)>=2 || !!(ci && ci.free); }
       else if((m = c.match(/there (?:is|are) (an?|\w+) (?:or more )?([a-z\/ ]+?) cards? in your graveyard/))){ const need = /^an?$/.test(m[1]) ? 1 : nOf(m[1]); const q = m[2].trim(); const alts = q.split(/ and\/or | or /); v = st.P[s].gy.filter(id=>!q || alts.some(a=>qual(st,st.C[id],a.trim()))).length >= need; }
       else if((m = c.match(/you control (\w+) or more lands/))) v = st.bf.filter(id=>st.C[id].ctl===s && isT(face(st,st.C[id]),'land')).length >= nOf(m[1]);
+      else if((m = c.match(/^evcnt:(.+)$/))) v = !!(ctx.ev && ctx.ev.cnt && (ctx.ev.cnt[m[1]]||0)>0);
+      else if(c==='evtou<1') v = !!(ctx.ev && ctx.ev.tou!=null && ctx.ev.tou<1);
       else if(c==='approach') v = !!ctx.cast && ctx.cast.from==='hand' && (st.P[s].castNamed||{})[src?face(st,src).name:'']>=2;
       else if(/was kicked/.test(c)){ const ci = (src && src.cast) || ctx.cast; v = !!ci && (ci.kicked||0)>0; }
       else if(/gift was promised/.test(c)){ const ci = (src && src.cast) || ctx.cast; v = !!ci && ci.gift!=null; }
@@ -1285,6 +1303,7 @@ const E = (() => {
       const has = stp.ti!=null;
       if(has && !(stp.same ? (tg[stp.ti] && (tg[stp.ti].c==null || (stp.op==='copytoken' ? ['bf','gy','ex'] : ['bf','gy']).includes(st.C[tg[stp.ti].c].zone))) : valid(stp.ti))) continue;
       const r = has ? tg[stp.ti] : null; const T = r && r.c ? st.C[r.c] : null;
+      if(stp.bfOnly && (!T || T.zone!=='bf')) continue;
       if(T) last = {ctl:T.ctl, pow:power(st,T), tou:tough(st,T), mv:num(st.defs[T.d].cmc)};
       const n = stp.n!=null ? nOf(stp.n,XX) * (stp.mult||1) : 0;
       switch(stp.op){
@@ -1318,8 +1337,8 @@ const E = (() => {
           for(const p of who){ if(!nn) continue; const before = st.nid; makeTokens(st,p,t.def,nn,t.tapped); lastToks = []; for(let q=before+1;q<=st.nid;q++) lastToks.push('t'+q); D(`${nm(st,p)} crea ${nn} ficha(s) de ${t.def.name}${t.def.pow?` ${t.def.pow}/${t.def.tou}`:''}`); }
           break;
         }
-        case 'cnt': { const C = stp.self ? (src && src.zone==='bf' ? src : null) : T; if(!C) break; C.cnt[stp.kind] = (C.cnt[stp.kind]||0) + n; inv(st); D(`${n} contador(es) ${stp.kind} en ${nameOf(C.id)}`); break; }
-        case 'cntall': { let k = 0; const w = stp.who||'you'; for(const id of st.bf){ const c = st.C[id]; if((w==='you' && c.ctl!==s) || (w==='opp' && c.ctl===s) || !qual(st,c,(stp.q||'creature').replace(/s\b/g,'')) || (stp.other && src && id===src.id)) continue; c.cnt[stp.kind] = (c.cnt[stp.kind]||0) + n; k++; } inv(st); D(`${n} contador(es) ${stp.kind} en ${k} criatura(s)`); break; }
+        case 'cnt': { const C = stp.self ? (src && src.zone==='bf' ? src : null) : T; if(!C) break; C.cnt[stp.kind] = (C.cnt[stp.kind]||0) + n; inv(st); if(isT(face(st,C),'creature')) counterTrig(st,s,stp.kind,n,C.id); D(`${n} contador(es) ${stp.kind} en ${nameOf(C.id)}`); break; }
+        case 'cntall': { let k = 0; const w = stp.who||'you'; for(const id of st.bf){ const c = st.C[id]; if((w==='you' && c.ctl!==s) || (w==='opp' && c.ctl===s) || !qual(st,c,(stp.q||'creature').replace(/s\b/g,'')) || (stp.other && src && id===src.id)) continue; c.cnt[stp.kind] = (c.cnt[stp.kind]||0) + n; k++; if(isT(face(st,c),'creature')) counterTrig(st,s,stp.kind,n,c.id); } inv(st); D(`${n} contador(es) ${stp.kind} en ${k} criatura(s)`); break; }
         case 'pump': {
           const p = sgn(stp.p,XX), t = sgn(stp.t,XX);
           const list = stp.picked ? (ctx.picked||[]).map(id=>st.C[id]).filter(c=>c && c.zone==='bf') : stp.all ? st.bf.filter(id=>{ const c = st.C[id]; return (stp.everyone || (stp.opp ? c.ctl!==s : c.ctl===s)) && (!stp.q || qual(st,c,sub(stp.q).replace(/s\b/g,''))) && (stp.perms || isT(face(st,c),'creature')) && !(stp.other && src && id===src.id); }).map(id=>st.C[id]) : stp.self ? (src && src.zone==='bf' ? [src] : []) : [T];
@@ -1443,6 +1462,7 @@ const E = (() => {
         case 'exileafter': { const so = st.stack[st.stack.length-1]; if(so && so.k==='spell' && st.C[so.card] && st.C[so.card].castFreeGy) so.exileAfter = true; break; }
         case 'trigmodes': { const f0 = src ? face(st,src) : null; const modes = f0 ? String(f0.text||'').split('\n').filter(x=>/^[•●]/.test(x.trim())).map(x=>x.trim().replace(/^[•●]\s*/,'')) : []; if(!modes.length) break;
           st.pend.push({id:pid(st), k:'trigmodes', s, n:stp.n, generic:!!stp.generic, distinct:!!stp.distinct, up:!!stp.up, modes, src:src?src.id:null, name:f0.name, desc:`${f0.name}: elige ${stp.generic ? (stp.up?'uno o más modos':stp.n+' modo(s)') : stp.n+' modos'}${stp.distinct?' (un jugador distinto para cada uno)':''}`}); D(`${f0.name}: elige modos`); break; }
+        case 'loseself': { lose(st,s,'sin cartas en la mano'); break; }
         case 'gytop': { if(!T || T.zone!=='gy') break; const G = st.P[T.own].gy; G.splice(G.indexOf(T.id),1); T.zone = 'lib'; st.P[T.own].lib.unshift(T.id); D(`Pone ${nameOf(T.id)} encima de su biblioteca`); break; }
         case 'drawpow4': { for(const p of alive(st)) if(st.bf.some(id=>{ const c = st.C[id]; return c.ctl===p && isT(face(st,c),'creature') && power(st,c)>=4; })){ draw(st,p,1); D(`${nm(st,p)} roba 1`); } break; }
         case 'kwain': { for(const p of alive(st)){ draw(st,p,1); st.P[p].life += 1; } D('Cada jugador roba una carta y gana 1 vida'); break; }
@@ -1589,7 +1609,7 @@ const E = (() => {
     let ch = false;
     for(const s of alive(st)){
       const p = st.P[s]; let why = null;
-      if(p.life<=0) why = 'vida 0 o menos';
+      if(p.life<=0 && !st.bf.some(id=>{ const c = st.C[id]; return c.ctl===s && !c.fd && /don't lose the game for having 0 or less life/i.test(face(st,c).text||''); })) why = 'vida 0 o menos';
       else if(p.poison>=10) why = '10 contadores de veneno';
       else if(Object.values(p.cd).some(v=>v>=21)) why = '21 de daño de un mismo comandante';
       else if(p.emptyDraw) why = 'robar de una biblioteca vacía';
@@ -1675,6 +1695,8 @@ const E = (() => {
       } else {
         const T = st.C[e.to.c]; if(!T || T.zone!=='bf') continue; const tf = face(st,T);
         for(const t of trigLines(tf)) if(new RegExp('^Whenever '+selfRe(tf)+' is dealt damage','i').test(t.l)) queue(st,T,t,undefined,{c:T.id, n:e.n});
+        { const sf = face(st,S); for(const t of trigLines(sf)) if(new RegExp('^Whenever '+selfRe(sf)+' deals combat damage to a creature','i').test(t.l)) queue(st,S,t,undefined,{c:T.id, n:e.n}); }
+        if((inf || wit) && isT(tf,'creature')) counterTrig(st,S.ctl,'-1/-1',e.n,T.id);
         if(isT(tf,'planeswalker') && !isT(tf,'creature')) T.cnt.loyalty = (T.cnt.loyalty||0) - e.n;
         else if(isT(tf,'battle')) T.cnt.defense = (T.cnt.defense||0) - e.n;
         else if(inf||wit) T.cnt['-1/-1'] = (T.cnt['-1/-1']||0) + e.n;
@@ -2176,7 +2198,9 @@ const E = (() => {
     if(r){ st.errs.push({id:a.id,s:a.s,msg:r}); if(st.errs.length>30) st.errs.shift(); return {ok:false,msg:r}; }
     settle(st);
     if(st.order) st.order.forEach((p,i)=>{ const P = st.P[p]; if(P && P.lifeLock!=null && P.life!==P.lifeLock){ P.life = P.lifeLock; } });
-    if(st.order) st.order.forEach((p,i)=>{ const P = st.P[p]; if(!P) return; const d = P.life - (L0[i]||0); if(!d) return; if(!P.tlf || P.tlf.turn!==st.turn) P.tlf = {turn:st.turn, g:0, l:0}; if(d>0) P.tlf.g += d; else P.tlf.l -= d; });
+    let lq = 0;
+    if(st.order) st.order.forEach((p,i)=>{ const P = st.P[p]; if(!P) return; const d = P.life - (L0[i]||0); if(!d) return; if(!P.tlf || P.tlf.turn!==st.turn) P.tlf = {turn:st.turn, g:0, l:0}; if(d>0) P.tlf.g += d; else P.tlf.l -= d; if(!P.lost) lq += lifeTrig(st,p,d); });
+    if(lq) settle(st);
     return {ok:true};
   }
   function tryApply(st,a){ const c = structuredClone(st); return apply(c,a); }
