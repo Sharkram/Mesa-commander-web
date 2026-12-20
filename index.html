@@ -245,7 +245,7 @@ const E = (() => {
   const COLL = {white:'W',blue:'U',black:'B',red:'R',green:'G'};
   function protOf(st,c){ const f = face(st,c); const out = [];
     for(const L of String(f.text||'').split('\n')){ const m = L.trim().match(/^protection from (.+?)\.?$/i); if(m) for(const p of m[1].toLowerCase().split(/ and from |, and from |, from | and /)) out.push(COLL[p.trim()]||p.trim()); }
-    for(const k of (f.kw||[]).concat(c.kw||[])){ const m = String(k).match(/^protection from (.+)$/i); if(m) out.push(COLL[m[1].toLowerCase()]||m[1].toLowerCase()); }
+    for(const k of (f.kw||[]).concat(c.kw||[]).concat((c.tmp&&c.tmp.kw)||[])){ const m = String(k).match(/^protection from (.+)$/i); if(m) out.push(COLL[m[1].toLowerCase()]||m[1].toLowerCase()); }
     return out.concat((c.tmp && c.tmp.prot)||[]); }
   function protects(st,c,sf){ if(!c || !sf) return false; const pr = protOf(st,c); if(!pr.length) return false; const cols = sf.colors||[];
     return pr.some(p=>p==='everything' || cols.includes(p) || (p==='multicolored' && cols.length>1) || (p==='monocolored' && cols.length===1) || (/^(creatures|instants|sorceries|artifacts|enchantments|planeswalkers)$/.test(p) && isT(sf,p.replace(/ies$/,'y').replace(/s$/,'')))); }
@@ -299,6 +299,7 @@ const E = (() => {
   } return false; }
   function groupPump(s0){ let s = s0.trim(), m; if(!/until end of turn/i.test(s)) return null; s = s.replace(/^until end of turn, /i,'').replace(/ until end of turn$/i,'');
     m = s.match(/^(each |other )*(.+?) (you control|your opponents control)( with flying| with power (\d+) or greater| that's an? (.+?))? (gets?|gains?|get|gain) (.+)$/i); if(!m) return null;
+    if(/\b(target|enchanted|equipped|it|that|this|those)\b/i.test(m[2]) || /~/.test(m[2])) return null;
     const subj = m[2].toLowerCase().replace(/^other /,''); const other = /other/i.test(m[1]||'') || /^other /i.test(m[2]);
     let body = m[8], p = '+0', t = '+0', kw = []; let bm;
     if((bm = body.match(/^([+-]\d+)\/([+-]\d+)(?: and (?:gains?|have) (.+))?$/i))){ p = bm[1]; t = bm[2]; if(bm[3]){ kw = kwParse(bm[3]); if(!kw.length) return null; } }
@@ -386,7 +387,7 @@ const E = (() => {
     const f = face(st,c); const s = statics(st)[c.id];
     let k = (f.kw||[]).map(x=>x.toLowerCase());
     if(!k.length) for(const L of lines(f)){ const p = kwParse(L); if(p.length && p.length === L.split(/,|\band\b/).length) k.push(...p); }
-    return uniq([...k, ...(c.kw||[]), ...(c.tmp.kw||[]), ...(s ? s.kw : []), ...Object.keys(c.cnt||{}).filter(x=>c.cnt[x]>0 && KW.includes(x))]);
+    const lose = (c.tmp && c.tmp.lose) || []; return uniq([...k, ...(c.kw||[]), ...(c.tmp.kw||[]), ...(s ? s.kw : []), ...Object.keys(c.cnt||{}).filter(x=>c.cnt[x]>0 && KW.includes(x))]).filter(x=>!lose.includes(x));
   }
   const hasKw = (st,c,k) => kwList(st,c).includes(k);
   function cdaPT(st,c,f,k){
@@ -401,8 +402,8 @@ const E = (() => {
     if((mm = w.match(/^(.+?) you control$/))){ const q = mm[1].replace(/s$/,''); return st.bf.filter(id=>{ const x = st.C[id]; return x.ctl===c.ctl && isT(face(st,x), q.replace(/^other /,'')) && !(/^other /.test(q) && id===c.id); }).length; }
     return num(raw);
   }
-  function power(st,c){ const f = face(st,c), s = statics(st)[c.id]; return cdaPT(st,c,f,'pow') + (c.cnt['+1/+1']||0) - (c.cnt['-1/-1']||0) + c.mod.p + c.tmp.p + (s?s.p:0); }
-  function tough(st,c){ const f = face(st,c), s = statics(st)[c.id]; return cdaPT(st,c,f,'tou') + (c.cnt['+1/+1']||0) - (c.cnt['-1/-1']||0) + c.mod.t + c.tmp.t + (s?s.t:0); }
+  function power(st,c){ const f = face(st,c), s = statics(st)[c.id]; return (c.tmp && c.tmp.base!=null ? c.tmp.base : cdaPT(st,c,f,'pow')) + (c.cnt['+1/+1']||0) - (c.cnt['-1/-1']||0) + c.mod.p + c.tmp.p + (s?s.p:0); }
+  function tough(st,c){ const f = face(st,c), s = statics(st)[c.id]; return (c.tmp && c.tmp.base!=null ? (c.tmp.baseT!=null ? c.tmp.baseT : c.tmp.base) : cdaPT(st,c,f,'tou')) + (c.cnt['+1/+1']||0) - (c.cnt['-1/-1']||0) + c.mod.t + c.tmp.t + (s?s.t:0); }
   const sick = (st,c) => c.since >= st.P[c.ctl].turnStart && !hasKw(st,c,'haste');
   const selfLine = (f,re) => lines(f).some(L => new RegExp('^'+selfRe(f)+' '+re,'i').test(L));
   const cantBlock = (st,c) => { const f = face(st,c); return !!(c.tmp && c.tmp.noBlock) || selfLine(f,"can't (?:attack or )?block\\.?$") || unlessOk(st,c,"can't (?:attack or )?block"); };
@@ -571,7 +572,7 @@ const E = (() => {
     return st;
   }
   function newCard(id,d,own){ return {id,d,own,ctl:own,zone:null,tap:false,cnt:{},dmg:0,dt:false,since:0,tok:false,cmd:false,mod:{p:0,t:0},tmp:{p:0,t:0,kw:[]},kw:[],att:null,tf:false,fd:false,atk:null,blk:null,blocked:false,fsd:false,noUntap:false,lu:false,x:0}; }
-  function resetPerm(c){ Object.assign(c,{overEOT:false,chosenType:null,chosenColor:null,cloneWait:false,stealFrom:null,cast:null,goad:null,over:null,exl:false,level:1,_lf:null,noUntapOnce:false,myr:false,tap:false,cnt:{},dmg:0,dt:false,mod:{p:0,t:0},tmp:{p:0,t:0,kw:[]},kw:[],att:null,tf:false,fd:false,atk:null,blk:null,blocked:false,fsd:false,noUntap:false,lu:false,x:0,ctl:c.own}); }
+  function resetPerm(c){ Object.assign(c,{overEOT:false,regenT:null,mem:null,chosenType:null,chosenColor:null,cloneWait:false,stealFrom:null,cast:null,goad:null,over:null,exl:false,level:1,_lf:null,noUntapOnce:false,myr:false,tap:false,cnt:{},dmg:0,dt:false,mod:{p:0,t:0},tmp:{p:0,t:0,kw:[]},kw:[],att:null,tf:false,fd:false,atk:null,blk:null,blocked:false,fsd:false,noUntap:false,lu:false,x:0,ctl:c.own}); }
   const alive = st => st.order.filter(s=>!st.P[s].lost);
   function nextAlive(st,s){ const o = st.order; let i = o.indexOf(s); for(let k=0;k<o.length;k++){ i = (i+1)%o.length; if(!st.P[o[i]].lost) return o[i]; } return null; }
   const nm = (st,s) => st.P[s] ? st.P[s].name : '?';
@@ -589,22 +590,27 @@ const E = (() => {
   }
   function move(st,id,to,o={}){
     const c = st.C[id]; if(!c || c.zone==='out') return;
-    c.adv = false; c.airb = false;
+    c.adv = false; c.airb = false; if(to!=='ex'){ c.playT = null; c.plot = null; }
     if(c.exl && c.zone==='bf' && to!=='ex' && to!=='bf') to = 'ex';
     if(c.zone==='bf' && to==='gy' && selfLine(face(st,c),'would die, exile it instead\\.?$')) to = 'ex';
+    if(c.zone==='bf' && to==='gy' && (c.exlT===st.turn || (st.P[c.ctl] && st.P[c.ctl].exlT===st.turn))) to = 'ex';
+    const revive = c.zone==='bf' && to==='gy' && c.tmp && c.tmp.revive; c.exlT = null;
     const from = c.zone; const fBefore = face(st,c); const ctlBefore = c.ctl; const wasCreature = isT(fBefore,'creature');
     const lk = from==='bf' && wasCreature ? {pow:power(st,c), tou:tough(st,c), cnt:Object.assign({},c.cnt)} : null;
     detach(st,c); inv(st);
     if(from==='bf'){
       for(const oid of st.bf){ const x = st.C[oid]; if(x.blk===id) x.blk = null; }
-      resetPerm(c);
+      const la = c.att; resetPerm(c); c.lastAtt = la;
     }
     if(from==='bf' && to==='gy' && wasCreature) diesTrig(st,c,fBefore,ctlBefore,lk);
+    if(from==='bf' && st.links && st.links[id]){ const back = st.links[id]; delete st.links[id]; for(const x of back){ if(st.C[x] && st.C[x].zone==='ex') move(st,x,'bf',{ctl:st.C[x].own}); } log(st,ctlBefore,`⚙ Vuelven ${back.length} carta(s) exiliadas por ${fBefore.name}`); }
+    if(from==='bf' && to==='gy' && wasCreature) st.diedT = st.turn;
     if(c.tok && to!=='bf'){ c.zone = 'out'; return; }
+    if(revive){ c.zone = to; st.P[c.own][to].push(id); move(st,id,'bf',{ctl:c.own, tapped:true}); log(st,c.own,`⚙ ${face(st,c).name} vuelve al campo girada`); return; }
     const P = st.P[c.own];
     c.zone = to;
     if(to==='bf'){
-      st.bf.push(id); c.ctl = o.ctl ?? c.own; c.since = st.turn; c.tap = !!o.tapped;
+      st.bf.push(id); c.ctl = o.ctl ?? c.own; c.since = st.turn; c.tap = !!o.tapped; (st.entered = (st.entered||[]).filter(e=>e.turn>=st.turn-1)).push({id, ctl:c.ctl, turn:st.turn, type:String(face(st,c).type||'')});
       if(o.tf) c.tf = true;
       c.cast = o.cast || null;
       if(isT(face(st,c),'land')){ const LP = st.P[c.ctl]; if(!LP.tsl || LP.tsl.turn!==st.turn) LP.tsl = {turn:st.turn, n:0}; LP.tsl.n++; }
@@ -738,7 +744,7 @@ const E = (() => {
       }
     }
   }
-  function counterTrig(st,s,kind,n,cid){
+  function counterTrig(st,s,kind,n,cid){ if(n>0){ st.cntT = st.cntT||{}; st.cntT[s] = st.turn; }
     if(!n || !/^[+-]1\/[+-]1$/.test(kind)) return; const c = st.C[cid]; if(!c) return;
     for(const id of st.bf){ const P = st.C[id]; if(P.fd || P.ctl!==s) continue;
       for(const t of trigLines(face(st,P))){ const m = t.l.match(/^Whenever you put one or more ([+-]1\/[+-]1) counters on (a creature you control|a creature|a permanent you control|a permanent)/i); if(!m || m[1]!==kind) continue;
@@ -951,11 +957,12 @@ const E = (() => {
       return Object.assign({k:'perm'}, nounSpec(phrase));
     };
     const tg = (up,phrase) => { const sp = tgtSpec(phrase); if(!sp) return null; if(up) sp.up = true; return sp; };
-    const IGNORE = /^(\/\/|level \d|activate only|do this only once|this ability triggers only once|foretell|dredge \d|harmonize|transmute|prowl|gift an? |you may choose new targets for the copy|you may choose the same mode more than once|spend this mana only|only your opponents may|you may shuffle|it's an? [a-z ]+ in addition to its other|they're [a-z ]+ in addition to their other|the tokens are goaded|until the end of your next turn, you may play that card|until end of turn, you may play that card|you may play that card this turn|you may play it this turn|this spell can't be countered|rebound|fuse|devoid|this creature enters prepared|kicker|multikicker|flashback|buyback|cycling|overload|entwine|splice|retrace|jump-start|escape|madness|convoke|delve|affinity|improvise|storm|cascade|flash|split second|this spell costs|as an additional cost|you may cast(?! (?:a|an) (?:spell|instant or sorcery spell|nonland card) from your (?:hand|graveyard) (?:with mana value \d+ or less )?without paying)|equip|enchant|ward|protection)\b/i;
+    const IGNORE = /^(bargain|paradigm|aftermath|awaken \d+—.+|suspend \d+—.+|sneak \{.+|ricochet|if you control a commander, you may cast this spell without paying its mana cost|if an opponent cast a blue spell this turn, you may pay \{r\} rather than pay this spell's mana cost|\/\/|level \d|activate only|do this only once|this ability triggers only once|foretell|dredge \d|harmonize|transmute|prowl|gift an? |you may choose new targets for the copy|you may choose the same mode more than once|spend this mana only|only your opponents may|you may shuffle|it's an? [a-z ]+ in addition to its other|they're [a-z ]+ in addition to their other|the tokens are goaded|until the end of your next turn, you may play that card|until end of turn, you may play that card|you may play that card this turn|you may play it this turn|this spell can't be countered|rebound|fuse|devoid|this creature enters prepared|kicker|multikicker|flashback|buyback|cycling|overload|entwine|splice|retrace|jump-start|escape|madness|convoke|delve|affinity|improvise|storm|cascade|flash|split second|this spell costs|as an additional cost|you may cast(?! (?:a|an) (?:spell|instant or sorcery spell|nonland card) from your (?:hand|graveyard) (?:with mana value \d+ or less )?without paying)|equip|enchant|ward|protection)\b/i;
     const raw = String(text||'').split('\n').map(clean).map(stripAW).filter(Boolean);
     for(let line of raw){
       if(opts.name) line = line.split(nmFull).join('~');
-      if(opts.trig) line = /^(?:When|Whenever|At)\b.*?equal to the chosen number,\s*/i.test(line) ? line.replace(/^(?:When|Whenever|At)\b.*?equal to the chosen number,\s*/i,'') : line.replace(/^(?:When|Whenever|At)\b[^,]*,\s*/i,'');
+      if(opts.trig && /^(?:When|Whenever|At)\b[^,]*?\b[A-Z][a-z]+, (?:[A-Z][a-z]+, )*(?:or|and\/or|and) [A-Z][a-z]+ (?:spell|card|creature|permanent)s?\b[^,]*,\s*/.test(line)) line = line.replace(/^(?:When|Whenever|At)\b[^,]*?\b[A-Z][a-z]+, (?:[A-Z][a-z]+, )*(?:or|and\/or|and) [A-Z][a-z]+ (?:spell|card|creature|permanent)s?\b[^,]*,\s*/,'');
+      else if(opts.trig) line = /^(?:When|Whenever|At)\b.*?equal to the chosen number,\s*/i.test(line) ? line.replace(/^(?:When|Whenever|At)\b.*?equal to the chosen number,\s*/i,'') : line.replace(/^(?:When|Whenever|At)\b[^,]*,\s*/i,'');
       if(IGNORE.test(line)) continue;
       let cm;
       if(opts.trig && (cm = line.match(/^choose (one|two|three|one or more|any number|one that hasn't been chosen this turn)(?: —| -)?$/i))){ const k = cm[1].toLowerCase(); P.steps.push({op:'trigmodes', generic:true, n:k==='two'?2:k==='three'?3:/more|any/.test(k)?9:1, up:/more|any/.test(k)}); continue; }
@@ -999,6 +1006,7 @@ const E = (() => {
         if((lm = L.match(/^choose a color\. (.+?) you control gain protection from the chosen color until end of turn$/i))){ P.steps.push({op:'pickcolor'}, {op:'protall', q:lm[1].toLowerCase().replace(/s$/,'').replace(/creatures?$/,'creature')}); continue; }
         if(/^for each player, choose up to one target creature card in that player's graveyard\. put those cards onto the battlefield under your control$/i.test(L)){ P.steps.push({op:'pick', zone:'allgy', who:'you', q:'creature', n:8, up:true, perOwner:true, dest:'bf', desc:'Elige hasta una criatura de cada cementerio'}); continue; }
         if((lm = L.match(/^each player chooses any number of creatures they control with total power (\d+) or less, then sacrifices all other creatures they control$/i))){ P.steps.push({op:'pick', zone:'bf', who:'all', q:'creature', n:99, up:true, maxPow:+lm[1], dest:'keepsac', desc:`Elige qué criaturas conservas (fuerza total ${lm[1]} o menos); el resto se sacrifica`}); continue; }
+        { let hitE = null, mmE = null; const L2 = L.replace(/\.$/,''); for(const e of CXL){ const mm = L2.match(e.re); if(mm && !(e.last && lastTi==null)){ hitE = e; mmE = mm; break; } } if(hitE){ const nd = typeof hitE.needs==='function' ? hitE.needs(mmE) : hitE.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); P.steps.push({op:'cx', id:hitE.id, tis, m:[...mmE], li: hitE.last ? lastTi : null}); continue; } }
         if(/^all permanents you control phase out, and until your next turn, your life total can't change$/i.test(L)){ P.steps.push({op:'phaseout', all:true}, {op:'lifelock'}); continue; }
         if(/^exile target card that's an instant or sorcery from your graveyard\. for each card exiled this way, copy it, and you may cast the copy without paying its mana cost$/i.test(L)){ const ti = T({k:'gy', q:'instant or sorcery'}); P.steps.push({op:'exile', ti}, {op:'copycastfree', ti, same:true}); continue; }
         if(/^until end of turn, target creature gains "if this creature would deal combat damage to a player, prevent that damage\. this creature's controller and that player each draw half that many cards, rounded down\.?"\.?$/i.test(L)){ const ti = T({k:'perm', q:'creature', ctl:null}); P.steps.push({op:'sokrates', ti}); continue; }
@@ -1035,6 +1043,7 @@ const E = (() => {
     return P;
 
     function proc(s){
+      { const v = [s, s.replace(/^then /i,'')]; const sh = esc(nmShort); for(const x of v.slice()) v.push(x.replace(new RegExp(sh,'g'),'~')); for(const e of CXL){ let mm = null; for(const x of v){ mm = x.match(e.re); if(mm) break; } if(!mm) continue; const li = e.last ? (lastTi!=null ? lastTi : (P.needs.length ? P.needs.length-1 : null)) : null; const nd = typeof e.needs==='function' ? e.needs(mm) : e.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); return [{op:'cx', id:e.id, tis, m:[...mm], li}]; } }
       s = s.replace(/^then /i,'');
       s = equalTo(s);
       { const um = s.match(/^(?:you may )?(.+?) unless (?:that player|its controller|they) pays? \{(\d+)\}$/i); if(um && !/^counter /i.test(um[1])){ const body = matchSentence(/^(draw|gain|create|put|mill|scry)/i.test(um[1]) ? 'you '+um[1] : um[1]); if(!body) return null; return [{op:'payorelse', n:+um[2], rest:body}]; } }
@@ -1071,6 +1080,7 @@ const E = (() => {
         if((wm = s.match(/^if it's an? (.+?) card, you may put it onto the battlefield$/i)) && lastLook){ lastLook.q = wm[1].toLowerCase(); lastLook.dest = 'bf'; lastLook.up = true; lastLook.n = 1; lastLook.rest = 'stay'; return []; }
         if((wm = s.match(/^if you don't put (?:it|the card) onto the battlefield, put it into your hand$/i)) && lastLook){ lastLook.rest = 'hand'; return []; }
         if(/^if you search your library this way, shuffle$/i.test(s)) return [];
+        { const wd = s.match(/^when you do, (.+)$/i); if(wd){ const b0 = matchSentence(equalTo(wd[1])); if(b0) return b0; } }
         { let m; if((m = s.match(/^counter target spell if it's (white|blue|black|red|green)$/i))) return [{op:'counter', ti:T({k:'spell', q:''}), color:COLW[m[1].toLowerCase()]}]; }
         { const pv = P.steps[P.steps.length-1]; let m; if(pv && pv.op==='dblpow' && (m = s.match(/^(?:and )?it gains (.+?)(?: until end of turn)?$/i))){ const k = kwParse(m[1]); if(k.length){ pv.kw = (pv.kw||[]).concat(k); return []; } } }
         { let m; if((m = s.match(/^(?:then )?discard (a|one|two) cards? unless you waterbend \{(\d+)\}$/i))) return [{op:'maypay', cost:'{'+m[2]+'}', inv:true, desc:`¿Waterbend {${m[2]}} para no descartar?`, rest:[{op:'pick', zone:'hand', who:'you', q:'', n:m[1], dest:'gy', desc:'Descarta'}]}]; }
@@ -1156,7 +1166,7 @@ const E = (() => {
       if((m = s.match(new RegExp('^put an? (double strike|first strike|flying|lifelink|deathtouch|indestructible|hexproof|vigilance|trample|menace|reach|haste|shield|stun) counter on '+SELF+'$','i')))) return [{op:'cnt', n:'1', kind:m[1].toLowerCase(), self:true}];
       if((m = s.match(/^put an? (double strike|first strike|flying|lifelink|deathtouch|indestructible|hexproof|vigilance|trample|menace|reach|haste) counter on target (.+)$/i))){ const sp = tgtSpec(m[2]); if(!sp || sp.k!=='perm') return null; return [{op:'cnt', n:'1', kind:m[1].toLowerCase(), ti:T(sp)}]; }
       if((m = s.match(/^draw (?:a card|one card) for each (.+)$/i))) return [{op:'draw', n:'x', xq:m[1].toLowerCase(), who:'you'}];
-      if((m = s.match(new RegExp('^(target creature(?: you control)?|'+SELF+') gets? ([+-]\\d+)\\/([+-]\\d+) until end of turn for each (.+)$','i')))){ const isT0 = /^target/i.test(m[1]); const step = {op:'pump', p:'+0', t:'+0', kw:[], mp:num(m[2]), mt:num(m[3]), xq:m[4].toLowerCase()}; if(isT0){ step.ti = T({k:'perm', q:'creature', ctl:/you control/i.test(m[1])?'you':undefined}); } else if(/^(it|that creature)$/i.test(m[1]) && lastTi!=null){ step.ti = lastTi; step.same = true; } else step.self = true; return [step]; }
+      if((m = s.match(new RegExp('^(target creature(?: you control)?|he|she|'+SELF+') gets? ([+-]\\d+)\\/([+-]\\d+) until end of turn for each (.+)$','i')))){ const isT0 = /^target/i.test(m[1]); const step = {op:'pump', p:'+0', t:'+0', kw:[], mp:num(m[2]), mt:num(m[3]), xq:m[4].toLowerCase()}; if(isT0){ step.ti = T({k:'perm', q:'creature', ctl:/you control/i.test(m[1])?'you':undefined}); } else if(/^(it|that creature)$/i.test(m[1]) && lastTi!=null){ step.ti = lastTi; step.same = true; } else step.self = true; return [step]; }
       if((m = s.match(new RegExp('^double the number of \\+1\\/\\+1 counters on ('+SELF+'|target creature(?: you control)?|each creature you control)$','i')))){ if(/^target/i.test(m[1])) return [{op:'dblcnt', ti:T({k:'perm', q:'creature', ctl:/you control/i.test(m[1])?'you':undefined})}]; if(/^each/i.test(m[1])) return [{op:'dblcnt', all:true}]; if(/^(it)$/i.test(m[1]) && lastTi!=null) return [{op:'dblcnt', ti:lastTi, same:true}]; return [{op:'dblcnt', self:true}]; }
       if((m = s.match(/^(?:until end of turn, )?double (target creature's|its) power(?: until end of turn)?(?: and it gains (.+))?$/i))){ const kw = m[2] ? kwParse(m[2].replace(/ until end of turn$/i,'')) : []; const step = {op:'dblpow', kw}; if(/^target/i.test(m[1])) step.ti = T({k:'perm', q:'creature'}); else if(lastTi!=null){ step.ti = lastTi; step.same = true; } else step.self = true; return [step]; }
       if(/^double the power and toughness of each creature you control until end of turn$/i.test(s)) return [{op:'dblpt'}];
@@ -1491,9 +1501,14 @@ const E = (() => {
     const ok = id => !alts.length || alts.some(a=>qual(st,st.C[id],a));
     if(pk.zone==='lib') return P.lib.filter(ok);
     if(pk.zone==='top') return P.lib.slice(0,pk.look||0).filter(ok);
+    if(pk.only) { const only = pk.only; const zz = pk.zone==='gy' ? P.gy : pk.zone==='hand' ? P.hand : []; return zz.filter(id=>only.includes(id) && ok(id)); }
     if(pk.zone==='hand') return P.hand.filter(ok);
+    if(pk.zone==='ohand') return (st.P[pk.of] ? st.P[pk.of].hand : []).filter(ok);
+    if(pk.zone==='libgy') return [...P.lib, ...P.gy].filter(ok);
+    if(pk.zone==='anyex') return Object.values(st.C).filter(c=>c.zone==='ex').map(c=>c.id).filter(ok);
+    if(pk.zone==='anygy') return alive(st).flatMap(q=>st.P[q].gy).filter(ok);
     if(pk.zone==='gy') return P.gy.filter(ok);
-    if(pk.zone==='bf') return st.bf.filter(id=>(pk.any || st.C[id].ctl===p) && ok(id) && !(pk.other && id===pk.src) && !(pk.dest==='clone' && id===pk.src));
+    if(pk.zone==='bf') return st.bf.filter(id=>(pk.ctlP!=null ? st.C[id].ctl===pk.ctlP : (pk.any || st.C[id].ctl===p)) && ok(id) && !(pk.other && id===pk.src) && !(pk.dest==='clone' && id===pk.src));
     if(pk.zone==='gyof') return st.P[pk.owner].gy.filter(ok);
     if(pk.zone==='handbf') return [...P.hand.filter(ok), ...st.bf.filter(id=>st.C[id].ctl===p && ok(id))];
     if(pk.zone==='drawn') return P.hand.filter(id=>st.C[id].drawnTurn===st.turn);
@@ -1515,6 +1530,322 @@ const E = (() => {
     return `${sp.q||'permanente'} objetivo${sp.ctl==='you'?' que controles':sp.ctl==='opp'?' de un oponente':''}${sp.up?' (opcional)':''}`;
   };
   /* Ejecuta un plan al resolverse. Devuelve {done, manual, fizzle} */
+  /* ---------- efectos específicos de cartas (tabla) ---------- */
+  const OPPS = (st,s) => alive(st).filter(p=>p!==s);
+  const loseL = (st,p,n) => { if(n>0 && st.P[p] && !st.P[p].lost){ st.P[p].life -= n; } };
+  const gainL = (st,p,n) => { if(n>0 && st.P[p] && !st.P[p].lost){ st.P[p].life += n*gainMult(st,p); } };
+  const ctlOf = (st,id) => st.C[id] ? st.C[id].ctl : null;
+  const crs = (st,p,q) => st.bf.filter(id=>{ const c = st.C[id]; return (p==null || c.ctl===p) && isT(face(st,c),'creature') && (!q || qual(st,c,q)); });
+  const perms = (st,p,q) => st.bf.filter(id=>{ const c = st.C[id]; return (p==null || c.ctl===p) && qual(st,c,q||''); });
+  const winNow = (st,s) => { for(const p of alive(st)) if(p!==s) st.P[p].lost = true; log(st,s,`🏆 ${nm(st,s)} cumple la condición de victoria`); };
+  const mkTok = (st,s,def,n,tapped) => { const n0 = st.nid; makeTokens(st,s,def,n,tapped); const ids = []; for(let k=n0+1;k<=st.nid;k++){ const c = st.C['t'+k]; if(c && c.zone==='bf') ids.push(c.id); } return ids; };
+  const TK = (name,type,pow,tou,colors,text) => ({name, type:'Token Creature — '+type, pow:String(pow), tou:String(tou), colors:colors||[], text:text||''});
+  const regen = (st,c) => { if(c && c.zone==='bf'){ c.regenT = st.turn; } };
+  const fightC = (st,A,B) => { if(!A || !B || A.zone!=='bf' || B.zone!=='bf') return; const pa = Math.max(0,power(st,A)), pb = Math.max(0,power(st,B)); B.dmg += pa; A.dmg += pb; if(hasKw(st,A,'deathtouch') && pa) B.dt = true; if(hasKw(st,B,'deathtouch') && pb) A.dt = true; inv(st); log(st,A.ctl,`⚙ ${face(st,A).name} pelea con ${face(st,B).name}`); };
+  const maxPow = (st) => st.bf.reduce((a,id)=>isT(face(st,st.C[id]),'creature') ? Math.max(a,power(st,st.C[id])) : a, -99);
+  const revealUntil = (st,s,test,dest,restBottom) => { const P = st.P[s]; const seen = []; let hit = null; while(P.lib.length){ const id = P.lib[0]; if(test(st.C[id])){ hit = id; break; } P.lib.shift(); seen.push(id); } if(hit){ P.lib.shift(); st.C[hit].zone = 'lib'; P.lib.unshift(hit); move(st,hit,dest,{ctl:s}); } for(const id of seen){ P.lib.push(id); } if(!restBottom) shuffle(P.lib, rng(st.seq+':ru'+s)); log(st,s,`⚙ ${nm(st,s)} revela ${seen.length+(hit?1:0)} carta(s)${hit?': '+cn(st,hit):''}`); return hit; };
+  const CXL = [];
+  const CXR = {};
+  const cx = (id,re,needs,run,opt) => { CXL.push(Object.assign({id,re,needs:needs||[]},opt||{})); CXR[id] = run; };
+  // --- vida y daño por eventos ---
+  cx('evlose', /^(?:you may have )?that player loses? (\d+) life$/i, [], (z)=>{ const p = z.ctx.ev && z.ctx.ev.c ? ctlOf(z.st,z.ctx.ev.c) : (z.ctx.ev && z.ctx.ev.p); if(p!=null && p!==z.s) loseL(z.st,p,+z.m[1]); });
+  cx('evtgtlose', /^target opponent loses that much life$/i, [{k:'player',opp:true}], (z)=>{ const r = z.R[0]; if(r && r.p!=null) loseL(z.st,r.p,(z.ctx.ev&&z.ctx.ev.n)||0); z.D(`Pierde ${(z.ctx.ev&&z.ctx.ev.n)||0} vidas`); });
+  cx('evdmgopp', /^~ deals that much damage to target opponent$/i, [{k:'player',opp:true}], (z)=>{ if(z.R[0]) z.hurt(z.R[0],(z.ctx.ev&&z.ctx.ev.n)||0); });
+  cx('evdmgany', /^it deals that much damage to any target that isn't a dinosaur$/i, [{k:'any'}], (z)=>{ if(z.R[0]) z.hurt(z.R[0],(z.ctx.ev&&z.ctx.ev.n)||0); });
+  cx('evdmgctl', /^(?:~|this enchantment) deals (1|that much) damage to that creature's controller$/i, [], (z)=>{ const p = z.ctx.ev && z.ctx.ev.c ? ctlOf(z.st,z.ctx.ev.c) : null; if(p!=null) z.hurt({p}, z.m[1]==='1' ? 1 : ((z.ctx.ev&&z.ctx.ev.n)||0)); });
+  cx('evpowany', /^this creature deals damage equal to that creature's power to any target$/i, [{k:'any'}], (z)=>{ const c = z.ctx.ev && z.st.C[z.ctx.ev.c]; const n = c && c.zone==='bf' ? Math.max(0,power(z.st,c)) : Math.max(0,(z.ctx.ev&&z.ctx.ev.pow)||0); if(z.R[0]) z.hurt(z.R[0],n); });
+  cx('halflife', /^they lose half their life, rounded up$/i, [], (z)=>{ const A = z.src && z.src.att && z.st.C[z.src.att]; const p = A ? A.ctl : null; if(p!=null){ const n = Math.ceil(z.st.P[p].life/2); loseL(z.st,p,n); z.D(`${nm(z.st,p)} pierde ${n} vidas`); } });
+  cx('aether', /^you gain 1 life for each spell you've cast this turn$/i, [], (z)=>{ const P = z.st.P[z.s]; const n = P.spT && P.spT.turn===z.st.turn ? P.spT.n : 0; gainL(z.st,z.s,n); z.D(`Gana ${n} vidas`); });
+  cx('felidar', /^if you have (\d+) or more life, you win the game$/i, [], (z)=>{ if(z.st.P[z.s].life >= +z.m[1]) winNow(z.st,z.s); });
+  cx('hellkite20', /^if you control twenty or more artifacts, you win the game$/i, [], (z)=>{ if(perms(z.st,z.s,'artifact').length>=20) winNow(z.st,z.s); });
+  cx('hellkitesteal', /^gain control of all artifacts that player controls$/i, [], (z)=>{ const p = z.ctx.ev && z.ctx.ev.p; if(p==null) return; for(const id of perms(z.st,p,'artifact')){ z.st.C[id].ctl = z.s; } inv(z.st); z.D('Gana el control de sus artefactos'); });
+  cx('inscrlife', /^target player gains x life, where x is the greatest power among creatures they control$/i, [{k:'player'}], (z)=>{ const p = z.R[0] && z.R[0].p; if(p==null) return; const n = crs(z.st,p).reduce((a,id)=>Math.max(a,power(z.st,z.st.C[id])),0); gainL(z.st,p,n); z.D(`${nm(z.st,p)} gana ${n} vidas`); });
+  cx('rakdoscharm', /^each creature deals 1 damage to its controller$/i, [], (z)=>{ for(const p of alive(z.st)) loseL(z.st,p,crs(z.st,p).length); z.D('Cada criatura hace 1 de daño a su controlador'); });
+  cx('festivities', /^~ deals 1 damage to each opponent and each creature(?: and planeswalker)? they control$/i, [], (z)=>{ for(const p of OPPS(z.st,z.s)){ z.hurt({p},1); for(const id of perms(z.st,p,'')) { const f = face(z.st,z.st.C[id]); if(isT(f,'creature')||isT(f,'planeswalker')) z.hurt({c:id},1); } } });
+  cx('surgehack', /^it deals damage equal to twice the number of vehicles you control to target creature or planeswalker an opponent controls$/i, [{k:'perm', q:'creature or planeswalker', ctl:'opp'}], (z)=>{ if(z.R[0]) z.hurt(z.R[0], 2*perms(z.st,z.s,'vehicle').length); });
+  cx('powerstone', /^this enchantment deals 2 damage to it$/i, [], (z)=>{ if(z.ctx.ev && z.ctx.ev.c) z.hurt({c:z.ctx.ev.c},2); });
+  cx('pwrdmgany', /^~ deals damage equal to its power to any target$/i, [{k:'any'}], (z)=>{ if(z.R[0] && z.src) z.hurt(z.R[0], Math.max(0,power(z.st,z.src))); });
+  cx('eomer', /^target player becomes the monarch$/i, [{k:'player'}], (z)=>{ if(z.R[0] && z.R[0].p!=null){ z.st.monarch = z.R[0].p; z.D(`${nm(z.st,z.R[0].p)} se convierte en el monarca`); } });
+  // --- robar / condiciones ---
+  cx('haliya', /^draw a card if you've gained (\d+) or more life this turn$/i, [], (z)=>{ const t = z.st.P[z.s].tlf; if(t && t.turn===z.st.turn && t.g>=+z.m[1]) draw(z.st,z.s,1); });
+  cx('highscore', /^draw (a card|two cards) if you control (?:a|the) creature with the greatest power(?: or tied for the greatest power)?(?: among creatures on the battlefield)?$/i, [], (z)=>{ const mx = maxPow(z.st); if(crs(z.st,z.s).some(id=>power(z.st,z.st.C[id])>=mx)) draw(z.st,z.s,/two/i.test(z.m[1])?2:1); });
+  cx('waterasc', /^then if it has four or more quest counters on it, draw a card$/i, [], (z)=>{ if(z.src && (z.src.cnt.quest||0)>=4) draw(z.st,z.s,1); });
+  cx('glenelendra', /^its controller draws a card$/i, [], (z)=>{ const id = z.L && (z.L.c || (z.L.sid && null)); const c = z.LC; const p = c ? c.own : null; if(p!=null) draw(z.st,p,1); }, {last:true});
+  cx('arcanedenial', /^its controller may draw up to two cards at the beginning of the next turn's upkeep$/i, [], (z)=>{ const c = z.LC; if(c) (z.st.drawLater = z.st.drawLater||[]).push({p:c.own, n:2, turn:z.st.turn}); }, {last:true});
+  cx('beza', /^(create a treasure token|you gain 4 life|create two 1\/1 blue fish creature tokens|draw a card) if an opponent (controls more lands|has more life|controls more creatures|has more cards in hand) than you$/i, [], (z)=>{ const st = z.st, s = z.s; const w = z.m[2].toLowerCase(); const mine = w.includes('lands') ? perms(st,s,'land').length : w.includes('life') ? st.P[s].life : w.includes('creatures') ? crs(st,s).length : st.P[s].hand.length;
+    const more = OPPS(st,s).some(p=> (w.includes('lands') ? perms(st,p,'land').length : w.includes('life') ? st.P[p].life : w.includes('creatures') ? crs(st,p).length : st.P[p].hand.length) > mine); if(!more) return;
+    const a = z.m[1].toLowerCase(); if(a.includes('treasure')) makeTokens(st,s,TOKDEF.treasure,1,false); else if(a.includes('4 life')) gainL(st,s,4); else if(a.includes('fish')) makeTokens(st,s,TK('Fish','Fish',1,1,['U']),2,false); else draw(st,s,1); z.D('Se cumple la condición de Beza'); });
+  cx('keepercre', /^if that player controls more creatures than you, create a 1\/1 white soldier creature token$/i, [], (z)=>{ const p = z.st.active; if(p!=null && p!==z.s && crs(z.st,p).length > crs(z.st,z.s).length) makeTokens(z.st,z.s,TK('Soldier','Soldier',1,1,['W']),1,false); });
+  cx('keeperland', /^if that player controls more lands than you, you may search your library for a basic plains card, put it onto the battlefield tapped, then shuffle$/i, [], (z)=>{ const p = z.st.active; if(p!=null && p!==z.s && perms(z.st,p,'land').length > perms(z.st,z.s,'land').length) return [{op:'pick', zone:'lib', who:'you', q:'basic plains', n:1, up:true, dest:'bft', shuffle:true, desc:'Busca una Llanura básica'}]; });
+  cx('knightwo', /^if an opponent controls more lands than you, you may search your library for a plains card, put it onto the battlefield, then shuffle$/i, [], (z)=>{ if(OPPS(z.st,z.s).some(p=>perms(z.st,p,'land').length > perms(z.st,z.s,'land').length)) return [{op:'pick', zone:'lib', who:'you', q:'plains', n:1, up:true, dest:'bf', shuffle:true, desc:'Busca una Llanura'}]; });
+  cx('toymaker', /^if you've drawn two or more cards this turn, target creature you control gets \+3\/\+0 and gains first strike until end of turn$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ const n = Object.values(z.st.C).filter(c=>c.own===z.s && c.drawnTurn===z.st.turn).length; const C = z.C[0]; if(n>=2 && C){ C.tmp.p += 3; if(!C.tmp.kw.includes('first strike')) C.tmp.kw.push('first strike'); inv(z.st); z.D(`${face(z.st,C).name} +3/+0 y dañar primero`); } });
+  cx('transform4', /^if you control four or more creatures, transform (?:~|this creature)$/i, [], (z)=>{ if(z.src && crs(z.st,z.s).length>=4 && z.st.defs[z.src.d].back){ z.src.tf = !z.src.tf; inv(z.st); z.D(`${face(z.st,z.src).name} se transforma`); } });
+  // --- contadores ---
+  cx('kraven', /^draw a card and put a \+1\/\+1 counter on ~$/i, [], (z)=>{ draw(z.st,z.s,1); if(z.src && z.src.zone==='bf'){ const n = cntMod(z.st,z.src,'+1/+1',1); z.src.cnt['+1/+1'] = (z.src.cnt['+1/+1']||0)+n; counterTrig(z.st,z.s,'+1/+1',n,z.src.id); inv(z.st); } });
+  cx('evmvcnt', /^put x \+1\/\+1 counters on target creature you control, where x is that spell's mana value$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ const e = z.ctx.ev && z.st.C[z.ctx.ev.c]; const n = e ? mvOf(face(z.st,e)) : 0; const C = z.C[0]; if(C && n){ const k = cntMod(z.st,C,'+1/+1',n); C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+k; counterTrig(z.st,z.s,'+1/+1',k,C.id); inv(z.st); z.D(`${k} contador(es) +1/+1 en ${face(z.st,C).name}`); } });
+  cx('vincent', /^put a number of \+1\/\+1 counters on ~ equal to that creature's power$/i, [], (z)=>{ const n = Math.max(0,(z.ctx.ev && z.ctx.ev.pow)||0); if(z.src && z.src.zone==='bf' && n){ const k = cntMod(z.st,z.src,'+1/+1',n); z.src.cnt['+1/+1'] = (z.src.cnt['+1/+1']||0)+k; counterTrig(z.st,z.s,'+1/+1',k,z.src.id); inv(z.st); z.D(`${k} contador(es) en ${face(z.st,z.src).name}`); } });
+  cx('seismic1', /^put a \+1\/\+1 counter on enchanted creature$/i, [], (z)=>{ const C = z.src && z.src.att && z.st.C[z.src.att]; if(C){ const k = cntMod(z.st,C,'+1/+1',1); C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+k; counterTrig(z.st,C.ctl,'+1/+1',k,C.id); inv(z.st); } });
+  cx('seismic2', /^double the number of \+1\/\+1 counters on it$/i, [], (z)=>{ const C = (z.ctx.ev && z.st.C[z.ctx.ev.c]) || (z.src && z.src.att && z.st.C[z.src.att]); if(C && C.zone==='bf'){ const n0 = C.cnt['+1/+1']||0; if(n0){ const k = cntMod(z.st,C,'+1/+1',n0); C.cnt['+1/+1'] = n0+k; counterTrig(z.st,C.ctl,'+1/+1',k,C.id); inv(z.st); z.D(`Contadores doblados en ${face(z.st,C).name}`); } } });
+  cx('essence', /^if it's an? (\w+), put a \+1\/\+1 counter on it$/i, [], (z)=>{ const C = z.LC; if(C && C.zone==='bf' && isT(face(z.st,C),z.m[1].toLowerCase())){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+cntMod(z.st,C,'+1/+1',1); inv(z.st); } }, {last:true});
+  cx('matchodds', /^put a \+1\/\+1 counter on it for each creature your opponents control$/i, [], (z)=>{ const n = OPPS(z.st,z.s).reduce((a,p)=>a+crs(z.st,p).length,0); const C = z.st.C[(z.st._lastTokIds||[])[0]]; if(C && n){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+cntMod(z.st,C,'+1/+1',n); inv(z.st); z.D(`${n} contador(es) en la ficha`); } });
+  cx('patron', /^exile it and put a \+1\/\+1 counter on each vampire you control$/i, [], (z)=>{ const c = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(c && c.zone==='gy') move(z.st,c.id,'ex'); for(const id of crs(z.st,z.s,'vampire')){ const C = z.st.C[id]; C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+cntMod(z.st,C,'+1/+1',1); } inv(z.st); z.D('Un contador +1/+1 en cada Vampiro'); });
+  cx('toph', /^if that spell is a lesson, put an additional \+1\/\+1 counter on that land$/i, [], (z)=>{ const e = z.ctx.ev && z.st.C[z.ctx.ev.c]; const C = z.LC; if(e && isT(face(z.st,e),'lesson') && C && C.zone==='bf'){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+1; inv(z.st); } }, {last:true});
+  cx('unbreakable', /^if you cast this spell during your main phase, put a \+1\/\+1 counter on each of those creatures and they gain vigilance until end of turn$/i, [], (z)=>{ if(!z.ctx.cast || !/^main/.test(z.st.step)) return; for(const id of crs(z.st,z.s)){ const C = z.st.C[id]; C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+cntMod(z.st,C,'+1/+1',1); if(!C.tmp.kw.includes('vigilance')) C.tmp.kw.push('vigilance'); } inv(z.st); z.D('Contador +1/+1 y vigilancia a tus criaturas'); });
+  // --- bonificaciones / estados temporales ---
+  cx('fists', /^until end of turn, target creature gains trample and gets \+1\/\+0 for each card you've drawn this turn$/i, [{k:'perm', q:'creature'}], (z)=>{ const C = z.C[0]; if(!C) return; const n = Object.values(z.st.C).filter(c=>c.own===z.s && c.drawnTurn===z.st.turn).length; C.tmp.p += n; if(!C.tmp.kw.includes('trample')) C.tmp.kw.push('trample'); inv(z.st); z.D(`${face(z.st,C).name} +${n}/+0 y arrollar`); });
+  cx('stampede', /^until end of turn, creatures you control gain trample and get \+x\/\+x, where x is the greatest power among creatures you control$/i, [], (z)=>{ const L = crs(z.st,z.s); const n = L.reduce((a,id)=>Math.max(a,power(z.st,z.st.C[id])),0); for(const id of L){ const C = z.st.C[id]; C.tmp.p += n; C.tmp.t += n; if(!C.tmp.kw.includes('trample')) C.tmp.kw.push('trample'); } inv(z.st); z.D(`Tus criaturas +${n}/+${n} y arrollar`); });
+  cx('oliviaw', /^each non-vampire creature gets -x\/-x until end of turn, where x is the number of vampires you control$/i, [], (z)=>{ const n = crs(z.st,z.s,'vampire').length; for(const id of crs(z.st,null,'nonvampire')){ const C = z.st.C[id]; C.tmp.p -= n; C.tmp.t -= n; } inv(z.st); z.D(`Las criaturas que no son Vampiro -${n}/-${n}`); });
+  cx('blacksmith', /^if it's an artifact creature, it gets \+2\/\+2 until end of turn$/i, [], (z)=>{ const C = z.LC; if(C && C.zone==='bf' && isT(face(z.st,C),'artifact') && isT(face(z.st,C),'creature')){ C.tmp.p += 2; C.tmp.t += 2; inv(z.st); } }, {last:true});
+  cx('hawkpow', /^it gets \+x\/\+0 until end of turn, where x is the greatest mana value among artifacts you control$/i, [], (z)=>{ const n = perms(z.st,z.s,'artifact').reduce((a,id)=>Math.max(a,mvOf(face(z.st,z.st.C[id]))),0); const C = z.src; if(C && C.zone==='bf'){ C.tmp.p += n; inv(z.st); } });
+  cx('basexx', /^(?:until end of turn, )?creatures you control have base power and toughness x\/x(?: until end of turn)?(?:, where x is the number of cards in your hand)?$/i, [], (z)=>{ const n = /cards in your hand/i.test(z.m[0]) ? z.st.P[z.s].hand.length : z.X; for(const id of crs(z.st,z.s)) z.st.C[id].tmp.base = n; inv(z.st); z.D(`Tus criaturas tienen fuerza y resistencia base ${n}/${n}`); });
+  cx('mirrorent', /^until end of turn, creatures you control have base power and toughness x\/x and gain all creature types$/i, [], (z)=>{ for(const id of crs(z.st,z.s)) z.st.C[id].tmp.base = z.X; inv(z.st); z.D(`Tus criaturas son ${z.X}/${z.X}`); });
+  cx('galion', /^choose up to one target creature you control\. its base power and toughness become equal to galion's power and toughness until end of turn$/i, [{k:'perm', q:'creature', ctl:'you', up:true}], (z)=>{ const C = z.C[0]; if(C && z.src){ C.tmp.base = power(z.st,z.src); C.tmp.baseT = tough(z.st,z.src); inv(z.st); } });
+  cx('odric', /^creatures you control gain first strike until end of turn if a creature you control has first strike$/i, [], (z)=>{ const KWS = ['first strike','flying','deathtouch','double strike','haste','hexproof','indestructible','lifelink','menace','reach','skulk','trample','vigilance']; const L = crs(z.st,z.s); const have = KWS.filter(k=>L.some(id=>hasKw(z.st,z.st.C[id],k))); for(const id of L){ const C = z.st.C[id]; for(const k of have) if(!C.tmp.kw.includes(k)) C.tmp.kw.push(k); } inv(z.st); z.D(`Comparten: ${have.join(', ')||'nada'}`); });
+  cx('odric2', /^the same is true for flying, deathtouch/i, [], ()=>{});
+  cx('sozin', /^each creature you control gains firebending (\d+) until end of turn$/i, [], (z)=>{ for(const id of crs(z.st,z.s)) z.st.C[id].tmp.kw.push('firebending '+z.m[1]); inv(z.st); z.D(`Tus criaturas ganan firebending ${z.m[1]}`); });
+  cx('akroma', /^creatures you control gain lifelink, indestructible, and protection from each color until end of turn$/i, [], (z)=>{ for(const id of crs(z.st,z.s)){ const C = z.st.C[id]; for(const k of ['lifelink','indestructible','protection from white','protection from blue','protection from black','protection from red','protection from green']) if(!C.tmp.kw.includes(k)) C.tmp.kw.push(k); } inv(z.st); z.D('Tus criaturas ganan vínculo vital, indestructible y protección de todos los colores'); });
+  cx('duelist', /^you may have target attacking creature gain double strike until end of turn$/i, [{k:'perm', q:'attacking creature'}], (z)=>{ const C = z.C[0]; if(C){ C.tmp.kw.push('double strike'); inv(z.st); z.D(`${face(z.st,C).name} gana dañar dos veces`); } });
+  cx('divres', /^if this spell was kicked, instead any number of target creatures you control gain indestructible until end of turn$/i, [], (z)=>{ if(!(z.ctx.cast && z.ctx.cast.kicked)) return; for(const id of crs(z.st,z.s)) z.st.C[id].tmp.kw.push('indestructible'); inv(z.st); z.D('Tus criaturas ganan indestructible'); });
+  cx('cantblockall', /^(creatures your opponents control|creatures) can't block this turn$/i, [], (z)=>{ for(const id of crs(z.st,null)){ const C = z.st.C[id]; if(/opponents/i.test(z.m[1]) && C.ctl===z.s) continue; C.tmp.noBlock = true; } z.D('Esas criaturas no pueden bloquear este turno'); });
+  cx('barrage', /^if you control a creature with power 4 or greater, creatures can't block this turn$/i, [], (z)=>{ if(!crs(z.st,z.s).some(id=>power(z.st,z.st.C[id])>=4)) return; for(const id of crs(z.st,null)) z.st.C[id].tmp.noBlock = true; z.D('Las criaturas no pueden bloquear este turno'); });
+  cx('noblock2', /^one or two target creatures can't block this turn$/i, [{k:'perm', q:'creature'},{k:'perm', q:'creature', up:true}], (z)=>{ for(const C of z.C) if(C) C.tmp.noBlock = true; z.D('No pueden bloquear este turno'); });
+  cx('mustattack', /^creatures your opponents control attack this turn if able$/i, [], (z)=>{ for(const id of crs(z.st,null)) if(z.st.C[id].ctl!==z.s) z.st.C[id].tmp.mustAtk = true; z.D('Las criaturas rivales deben atacar este turno'); });
+  cx('unblyou', /^target creature you control can't be blocked this turn$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ if(z.C[0]){ z.C[0].tmp.unbl = true; z.D(`${face(z.st,z.C[0]).name} no puede ser bloqueada`); } });
+  cx('gourmand', /^draw a card and (?:this creature|~) can't be blocked this turn$/i, [], (z)=>{ draw(z.st,z.s,1); if(z.src) z.src.tmp.unbl = true; });
+  cx('tadeas', /^untap it and it can't be blocked by creatures with greater power this combat$/i, [], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(C){ C.tap = false; C.tmp.noBig = true; } });
+  cx('vivien', /^until your next turn, up to one target creature gains (.+)$/i, [{k:'perm', q:'creature', up:true}], (z)=>{ const C = z.C[0]; if(!C) return; for(const k of kwParse(z.m[1])) C.tmp.kw.push(k); inv(z.st); });
+  cx('tapall2', /^tap one or two target creatures$/i, [{k:'perm', q:'creature'},{k:'perm', q:'creature', up:true}], (z)=>{ for(const C of z.C) if(C) C.tap = true; z.D('Gira las criaturas'); });
+  cx('tori', /^untap each other (\w+) attacking creature you control$/i, [], (z)=>{ for(const id of crs(z.st,z.s,z.m[1].toLowerCase()+' attacking')) if(id!==(z.src&&z.src.id)) z.st.C[id].tap = false; });
+  cx('recon', /^remove target attacking creature you control from combat and untap it$/i, [{k:'perm', q:'attacking creature', ctl:'you'}], (z)=>{ const C = z.C[0]; if(C){ C.atk = null; C.tap = false; for(const id of z.st.bf) if(z.st.C[id].blk===C.id) z.st.C[id].blk = null; z.D(`${face(z.st,C).name} sale del combate`); } });
+  cx('sporecloud', /^tap all blocking creatures$/i, [], (z)=>{ for(const id of z.st.bf){ const C = z.st.C[id]; if(C.blk) C.tap = true; } });
+  cx('sporecloud2', /^each attacking creature and each blocking creature doesn't untap during its controller's next untap step$/i, [], (z)=>{ for(const id of z.st.bf){ const C = z.st.C[id]; if(C.blk || C.atk) C.noUntapOnce = true; } });
+  cx('regenT', /^regenerate (target creature|it|each creature you control)$/i, (m)=>/^target/i.test(m[1]) ? [{k:'perm', q:'creature'}] : [], (z)=>{ if(/each/i.test(z.m[1])){ for(const id of crs(z.st,z.s)) regen(z.st,z.st.C[id]); z.D('Tus criaturas se regenerarán'); } else { const C = /^target/i.test(z.m[1]) ? z.C[0] : z.LC; regen(z.st,C); if(C) z.D(`${face(z.st,C).name} se regenerará`); } });
+  cx('exlturn', /^if that creature would die this turn, exile it instead$/i, [], (z)=>{ const C = z.LC; if(C) C.exlT = z.st.turn; }, {last:true});
+  cx('cosmic', /^if a permanent you control would be put into a graveyard from the battlefield this turn, exile it instead$/i, [], (z)=>{ z.st.P[z.s].exlT = z.st.turn; });
+  cx('revive', /^(?:choose target creature\. )?until end of turn, (?:target creature gains deathtouch and )"when this creature dies, return it to the battlefield tapped under its owner's control\."$/i, (m)=>[{k:'perm', q:'creature'}], (z)=>{ const C = z.C[0]; if(C){ C.tmp.revive = true; if(/deathtouch/i.test(z.m[0])) C.tmp.kw.push('deathtouch'); inv(z.st); z.D(`${face(z.st,C).name} volverá al campo si muere este turno`); } });
+  cx('tragic', /^that creature gets -13\/-13 until end of turn instead if a creature died this turn$/i, [], (z)=>{ const C = z.LC; if(C && z.st.diedT===z.st.turn){ C.tmp.p -= 12; C.tmp.t -= 12; inv(z.st); } }, {last:true});
+  cx('firekick', /^if this spell was kicked, it deals (\d+) damage to that creature instead$/i, [], (z)=>{ if(z.ctx.cast && z.ctx.cast.kicked && z.L) z.hurt(z.L, +z.m[1]-2); }, {last:true});
+  cx('nwaypow', /^it deals damage equal to its power to target creature you don't control$/i, [{k:'perm', q:'creature', ctl:'opp'}], (z)=>{ const A = z.LC; if(A && z.R[0]){ const old = z.src; z.setSrc(A); z.hurt(z.R[0], Math.max(0,power(z.st,A))); z.setSrc(old); } }, {last:true});
+  cx('fightup', /^it fights up to one target creature you don't control$/i, [{k:'perm', q:'creature', ctl:'opp', up:true}], (z)=>{ fightC(z.st,z.LC,z.C[0]); }, {last:true});
+  cx('earthrumble', /^when you do, up to one target creature you control fights target creature an opponent controls$/i, [{k:'perm', q:'creature', ctl:'you', up:true},{k:'perm', q:'creature', ctl:'opp'}], (z)=>{ fightC(z.st,z.C[0],z.C[1]); });
+  cx('destroyifbig', /^destroy target creature if no other creature has greater power$/i, [{k:'perm', q:'creature'}], (z)=>{ const C = z.C[0]; if(!C) return; const p = power(z.st,C); if(crs(z.st,null).some(id=>id!==C.id && power(z.st,z.st.C[id])>p)) { z.D('Hay una criatura con más fuerza: no se destruye'); return; } if(!hasKw(z.st,C,'indestructible')){ move(z.st,C.id,'gy'); z.D(`Destruye ${face(z.st,C).name}`); } });
+  cx('ifblue', /^destroy target permanent if it's (white|blue|black|red|green)$/i, [{k:'perm', q:''}], (z)=>{ const C = z.C[0]; if(C && (face(z.st,C).colors||[]).includes(COLW[z.m[1].toLowerCase()]) && !hasKw(z.st,C,'indestructible')){ move(z.st,C.id,'gy'); z.D(`Destruye ${face(z.st,C).name}`); } });
+  cx('pow2less', /^destroy each creature with power (\d+) or less$/i, [], (z)=>{ for(const id of crs(z.st,null)){ const C = z.st.C[id]; if(power(z.st,C)<=+z.m[1] && !hasKw(z.st,C,'indestructible')) move(z.st,id,'gy'); } z.D(`Destruye cada criatura con fuerza ${z.m[1]} o menos`); });
+  cx('mvX', /^destroy each artifact with mana value x$/i, [], (z)=>{ for(const id of perms(z.st,null,'artifact')){ const C = z.st.C[id]; if(mvOf(face(z.st,C))===z.X && !hasKw(z.st,C,'indestructible')) move(z.st,id,'gy'); } z.D(`Destruye artefactos de valor ${z.X}`); });
+  cx('pileup', /^all creatures and vehicles lose indestructible until end of turn, then destroy all creatures and vehicles$/i, [], (z)=>{ for(const id of [...z.st.bf]){ const f = face(z.st,z.st.C[id]); if(isT(f,'creature')||isT(f,'vehicle')) move(z.st,id,'gy'); } z.D('Destruye todas las criaturas y Vehículos'); });
+  cx('deluge', /^return each creature your opponents control with toughness x or less to its owner's hand, where x is the number of islands you control$/i, [], (z)=>{ const n = perms(z.st,z.s,'island').length; for(const id of crs(z.st,null)){ const C = z.st.C[id]; if(C.ctl!==z.s && tough(z.st,C)<=n) move(z.st,id,'hand'); } z.D(`Devuelve criaturas rivales con resistencia ${n} o menos`); });
+  cx('palisade', /^return all creatures that aren't of the chosen type to their owners' hands$/i, [], (z)=>{ const t = String(z.ctx.type||'').toLowerCase(); for(const id of crs(z.st,null)){ if(t && isT(face(z.st,z.st.C[id]),t)) continue; move(z.st,id,'hand'); } z.D('Devuelve las criaturas de otros tipos'); });
+  cx('noetic', /^return to its owner's hand each creature that player controls with power greater than the number of cards in their hand$/i, [], (z)=>{ const p = z.st.active; if(p==null) return; const h = z.st.P[p].hand.length; for(const id of crs(z.st,p)) if(power(z.st,z.st.C[id])>h) move(z.st,id,'hand'); });
+  cx('natureswill', /^tap all lands that player controls and untap all lands you control$/i, [], (z)=>{ const p = z.ctx.ev && z.ctx.ev.p; for(const id of z.st.bf){ const C = z.st.C[id]; if(!isT(face(z.st,C),'land')) continue; if(C.ctl===z.s) C.tap = false; else if(p==null || C.ctl===p) C.tap = true; } });
+  cx('swordff', /^that player discards a card and you untap all lands you control$/i, [], (z)=>{ for(const id of perms(z.st,z.s,'land')) z.st.C[id].tap = false; const p = z.ctx.ev && z.ctx.ev.p; if(p!=null && z.st.P[p].hand.length) z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'hand',q:'',n:1,up:false,dest:'gy',desc:'Descarta una carta'}); });
+  cx('wildgrowth', /^its controller adds an additional \{(\w)\}$/i, [], (z)=>{ const A = z.src && z.src.att && z.st.C[z.src.att]; if(A) z.st.P[A.ctl].pool[z.m[1]] = (z.st.P[A.ctl].pool[z.m[1]]||0)+1; });
+  // --- búsquedas y recuperar ---
+  cx('aangsearch', /^search your library for a basic land card$/i, [], (z)=>{ if(z.ctx.cast && z.ctx.cast.kicked) return [{op:'pick', zone:'lib', who:'you', q:'basic land', n:1, dest:'hand', desc:'Busca una tierra básica'},{op:'pick', zone:'lib', who:'you', q:'shrine', n:1, up:true, dest:'hand', shuffle:true, desc:'Busca un Santuario'}]; return [{op:'pick', zone:'lib', who:'you', q:'basic land', n:1, dest:'hand', shuffle:true, desc:'Busca una tierra básica'}]; });
+  cx('aangkick', /^if this spell was kicked, instead search your library for a basic land card and a shrine card$/i, [], ()=>{});
+  cx('revealput', /^reveal those cards, put them into your hand, then shuffle$/i, [], ()=>{});
+  cx('libgy', /^(?:you may )?search your library (?:and\/or|or) graveyard for an? (.+?) card(?: with mana value (\d+|x) or less)?(?:, reveal it,)? and put it (into your hand|onto the battlefield)$/i, [], (z)=>{ const mv = z.m[2] ? (/x/i.test(z.m[2]) ? (z.src ? (z.src.x||0) : z.X) : +z.m[2]) : null; return [{op:'pick', zone:'libgy', who:'you', q:z.m[1].toLowerCase().replace(/-/g,''), n:1, up:true, mvMax:mv, dest:/hand/i.test(z.m[3])?'hand':'bf', shuffle:true, desc:`Busca: ${z.m[1]}`}]; });
+  cx('towerwinder', /^search your library (?:and\/or|or) graveyard for a card named command tower, reveal it, and put it into your hand$/i, [], (z)=>{ const P = z.st.P[z.s]; const id = [...P.lib,...P.gy].find(x=>face(z.st,z.st.C[x]).name==='Command Tower'); if(id){ move(z.st,id,'hand'); shuffle(P.lib, rng(z.st.seq+':tw')); z.D('Pone Command Tower en la mano'); } });
+  cx('carmen', /^return up to one target permanent card with mana value less than or equal to (?:~|carmen)'s power from your graveyard to the battlefield$/i, [], (z)=>[{op:'pick', zone:'gy', who:'you', q:'permanent', n:1, up:true, mvMax: z.src ? Math.max(0,power(z.st,z.src)) : 0, dest:'bf', desc:'Devuelve un permanente al campo'}]);
+  cx('heliod', /^return target enchantment card that isn't a god from your graveyard to your hand$/i, [], ()=>[{op:'pick', zone:'gy', who:'you', q:'enchantment nongod', n:1, dest:'hand', desc:'Devuelve un encantamiento'}]);
+  cx('yuna', /^return up to one target enchantment card from your graveyard to the battlefield with a finality counter on it$/i, [], ()=>[{op:'pick', zone:'gy', who:'you', q:'enchantment', n:1, up:true, dest:'bf', desc:'Devuelve un encantamiento al campo'}]);
+  cx('dawn', /^return all creature cards with power (\d+) or less from your graveyard to your hand$/i, [], (z)=>{ for(const id of [...z.st.P[z.s].gy]){ const f = face(z.st,z.st.C[id]); if(isT(f,'creature') && num(f.pow)<=+z.m[1]) move(z.st,id,'hand'); } z.D('Devuelve criaturas pequeñas a la mano'); });
+  cx('hourglass', /^return each nonland permanent card with mana value x from your graveyard to the battlefield$/i, [], (z)=>{ for(const id of [...z.st.P[z.s].gy]){ const f = face(z.st,z.st.C[id]); if(isPerm(f) && !isT(f,'land') && mvOf(f)===z.X) move(z.st,id,'bf',{ctl:z.s}); } });
+  cx('kyoshi', /^search your library for up to x basic land cards, where x is the number of shrines you control$/i, [], (z)=>[{op:'pick', zone:'lib', who:'you', q:'basic land', n:perms(z.st,z.s,'shrine').length, up:true, dest:'bft', shuffle:true, desc:'Busca tierras básicas'}]);
+  cx('kyoshi2', /^put those cards onto the battlefield tapped$/i, [], ()=>{});
+  cx('forestgate', /^look at the top twenty cards of your library, put any number of land cards from among them onto the battlefield tapped, then shuffle$/i, [], ()=>[{op:'pick', zone:'top', look:20, who:'you', q:'land', n:20, up:true, dest:'bft', rest:'stay', shuffle:true, desc:'Pon tierras de entre las 20 de arriba'}]);
+  cx('scholar', /^search your library for a plains card and reveal it$/i, [], (z)=>{ const more = OPPS(z.st,z.s).some(p=>perms(z.st,p,'land').length > perms(z.st,z.s,'land').length); return [{op:'pick', zone:'lib', who:'you', q:'plains', n:1, up:true, dest: more ? 'bft' : 'hand', shuffle:true, desc: more ? 'Busca una Llanura (al campo girada)' : 'Busca una Llanura (a la mano)'}]; });
+  cx('scholar2', /^if an opponent controls more lands than you, you may put that card onto the battlefield tapped$/i, [], ()=>{});
+  cx('scholar3', /^if you don't put it onto the battlefield, put it into your hand$/i, [], ()=>{});
+  cx('anticausal', /^draw a card, then you may put a permanent card with mana value less than or equal to the number of lands you control from your hand onto the battlefield tapped$/i, [], (z)=>{ draw(z.st,z.s,1); return [{op:'pick', zone:'hand', who:'you', q:'permanent', n:1, up:true, mvMax:perms(z.st,z.s,'land').length, dest:'bft', desc:'Pon un permanente de tu mano'}]; });
+  cx('jointexp', /^if this spell was kicked, you may put a land card from your hand onto the battlefield$/i, [], (z)=>{ if(z.ctx.cast && z.ctx.cast.kicked) return [{op:'pick', zone:'hand', who:'you', q:'land', n:1, up:true, dest:'bf', desc:'Pon una tierra de tu mano'}]; });
+  cx('ikoria', /^search your library (?:and\/or|or) graveyard for a non-human creature card with mana value x or less and put it onto the battlefield$/i, [], (z)=>[{op:'pick', zone:'libgy', who:'you', q:'nonhuman creature', n:1, up:true, mvMax:(z.src&&z.src.x)||z.X, dest:'bf', shuffle:true, desc:'Busca una criatura no Humana'}]);
+  cx('thranduil', /^mill (\w+) cards, then put up to (\w+) land cards from among them into your hand$/i, [], (z)=>{ const P = z.st.P[z.s]; const ids = P.lib.slice(0,nOf(z.m[1])); for(const id of ids) move(z.st,id,'gy'); return [{op:'pick', zone:'gy', who:'you', q:'land', n:nOf(z.m[2]), up:true, only:ids, dest:'hand', desc:'Coge tierras de las molidas'}]; });
+  cx('heibai', /^reveal cards from the top of your library until you reveal an? (\w+) card$/i, [], (z)=>{ const t = z.m[1].toLowerCase(); revealUntil(z.st,z.s,c=>isT(face(z.st,c),t),'bf',false); });
+  cx('heibai2', /^you may put that card onto the battlefield\.?$|^then shuffle$|^put that card onto the battlefield and the rest on the bottom of your library in a random order$/i, [], ()=>{});
+  cx('nyami', /^look at the top card of your library\. if it's a permanent card, you may put it onto the battlefield\. if you don't put it onto the battlefield, put it into your hand$/i, [], (z)=>{ const P = z.st.P[z.s]; const id = P.lib[0]; if(!id) return; move(z.st,id, isPerm(face(z.st,z.st.C[id])) ? 'bf' : 'hand', {ctl:z.s}); });
+  cx('galadrielrev', /^you may reveal the top card of your library\. if a land card is revealed this way, put it onto the battlefield tapped$/i, [], (z)=>{ const id = z.st.P[z.s].lib[0]; if(id && isT(face(z.st,z.st.C[id]),'land')){ move(z.st,id,'bf',{ctl:z.s,tapped:true}); z.D(`Pone ${cn(z.st,id)} en el campo`); } });
+  cx('heraldhorn', /^look at the top card of your library\. if it's a creature card of the chosen type, you may reveal it and put it into your hand$/i, [], (z)=>{ const id = z.st.P[z.s].lib[0]; const t = z.src && z.src.chosenType; if(id && t && isT(face(z.st,z.st.C[id]),'creature') && isT(face(z.st,z.st.C[id]),String(t).toLowerCase())){ move(z.st,id,'hand'); z.D(`Pone ${cn(z.st,id)} en la mano`); } });
+  cx('gastal', /^target opponent reveals their hand\. you choose an? (.+?) card from it\. that player discards that card$/i, [{k:'player',opp:true}], (z)=>{ const p = z.R[0] && z.R[0].p; if(p==null) return; return [{op:'pick', zone:'ohand', of:p, who:'you', q:z.m[1].toLowerCase(), n:1, dest:'gy', desc:'Elige la carta que descarta'}]; });
+  // --- exilio vinculado ---
+  cx('linkany', /^(?:you may )?exile any number of (other )?(.+?) (?:you control|you own and control) until (?:~|this creature|this enchantment) leaves the battlefield$/i, [], (z)=>[{op:'pick', zone:'bf', who:'you', q:z.m[2].toLowerCase().replace(/-/g,''), n:99, up:true, other:!!z.m[1], dest:'linkex', desc:'Exilia hasta que se vaya'}]);
+  cx('linkopp', /^for each opponent, exile up to one target nonland permanent that player controls until (?:this creature|this enchantment|~) leaves the battlefield$/i, [], (z)=>{ for(const p of OPPS(z.st,z.s)) z.st.pend.push({id:pid(z.st),k:'pick',s:z.s,owner:z.s,zone:'bf',any:true,ctlP:p,q:'nonland',n:1,up:true,dest:'linkex',src:z.src?z.src.id:null,desc:`Exilia un permanente de ${nm(z.st,p)}`}); });
+  cx('dsphere', /^return the exiled cards? to the battlefield under (?:their|its) owner's control$/i, [], ()=>{});
+  cx('yorion', /^exile any number of other nonland permanents you own and control\. return those cards to the battlefield at the beginning of the next end step$/i, [], ()=>[{op:'pick', zone:'bf', who:'you', q:'nonland', n:99, up:true, other:true, dest:'flickerlater', desc:'Exilia (vuelven al final del turno)'}]);
+  // --- fichas ---
+  cx('elenda', /^create x 1\/1 white vampire creature tokens with lifelink, where x is (?:~|elenda)'s power$/i, [], (z)=>{ const n = Math.max(0,(z.ctx.ev && z.ctx.ev.pow) || (z.src ? power(z.st,z.src) : 0)); makeTokens(z.st,z.s,Object.assign(TK('Vampire','Vampire',1,1,['W']),{kw:['Lifelink']}),n,false); z.D(`Crea ${n} Vampiros 1/1`); });
+  cx('investX', /^investigate x times, where x is the number of opponents you have$/i, [], (z)=>{ makeTokens(z.st,z.s,TOKDEF.clue,OPPS(z.st,z.s).length,false); });
+  cx('lander', /^create a lander token$/i, [], (z)=>{ makeTokens(z.st,z.s,{name:'Lander',type:'Token Artifact — Lander',text:'{2}, {T}, Sacrifice this artifact: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'},1,false); });
+  cx('garrison', /^create two 1\/1 red human creature tokens that are tapped and attacking$/i, [], (z)=>{ const ids = mkTok(z.st,z.s,TK('Human','Human',1,1,['R']),2,true); const a = z.src && z.src.atk; for(const id of ids) z.st.C[id].atk = a ? Object.assign({},a) : {p:OPPS(z.st,z.s)[0]}; z.D('Crea dos Humanos atacando'); });
+  cx('matchtok', /^create a 1\/1 white ally creature token$/i, [], (z)=>{ z.st._lastTokIds = mkTok(z.st,z.s,TK('Ally','Ally',1,1,['W']),1,false); });
+  cx('heibaitok', /^for each legendary enchantment you control, create a 1\/1 colorless spirit creature token with "this token can't block or be blocked by non-spirit creatures\."$/i, [], (z)=>{ makeTokens(z.st,z.s,TK('Spirit','Spirit',1,1,[],"This token can't block or be blocked by non-Spirit creatures."),perms(z.st,z.s,'legendary enchantment').length,false); });
+  cx('eowyn', /^if another human entered the battlefield under your control this turn, create two 2\/2 red human knight creature tokens with trample and haste$/i, [], (z)=>{ const ok = (z.st.entered||[]).some(e=>e.turn===z.st.turn && e.ctl===z.s && e.id!==(z.src&&z.src.id) && /human/i.test(e.type)); if(ok) makeTokens(z.st,z.s,Object.assign(TK('Human Knight','Human Knight',2,2,['R']),{kw:['Trample','Haste']}),2,false); });
+  cx('amass', /^amass (\w+) (\d+)$/i, [], (z)=>{ const n = +z.m[2]; let A = z.st.bf.find(id=>z.st.C[id].ctl===z.s && isT(face(z.st,z.st.C[id]),'army')); if(!A){ A = mkTok(z.st,z.s,TK(z.m[1].replace(/s$/,'')+' Army',z.m[1].replace(/s$/,'')+' Army',0,0,['B']),1,false)[0]; } const C = z.st.C[A]; if(C){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+cntMod(z.st,C,'+1/+1',n); inv(z.st); z.D(`Amass ${n}`); } });
+  cx('cemprot1', /^exile a card from a graveyard$/i, [], (z)=>[{op:'pick', zone:'anygy', who:'you', q:'', n:1, dest:'exmem', src:z.src?z.src.id:null, desc:'Exilia una carta de un cementerio'}]);
+  cx('cemprot2', /^if it shares a card type with the exiled card, create a 1\/1 white human creature token$/i, [], (z)=>{ const e = z.ctx.ev && z.st.C[z.ctx.ev.c]; const mem = z.src && z.src.mem || []; if(e && mem.some(t=>isT(face(z.st,e),t))) makeTokens(z.st,z.s,TK('Human','Human',1,1,['W']),1,false); });
+  // --- control / sacrificio / elegir ---
+  cx('archfiend', /^that player chooses up to two creatures they control, then sacrifices the rest$/i, [], (z)=>{ const p = z.st.active; if(p==null || p===z.s) return; z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'bf',q:'creature',n:2,up:true,dest:'keepsac',desc:'Elige hasta dos criaturas que conservar'}); });
+  cx('divreck', /^each player chooses a creature they control\. destroy the rest$/i, [], (z)=>{ for(const p of alive(z.st)) if(crs(z.st,p).length) z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'bf',q:'creature',n:1,up:false,dest:'keepdes',desc:'Elige la criatura que conservas'}); });
+  cx('gravepact', /^each other player sacrifices a creature of their choice$/i, [], (z)=>{ for(const p of OPPS(z.st,z.s)) if(crs(z.st,p).length) z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'bf',q:'creature',n:1,dest:'gy',desc:'Sacrifica una criatura'}); });
+  cx('killmonger', /^that player sacrifices an artifact of their choice and you create a treasure token$/i, [], (z)=>{ const p = z.ctx.ev && z.ctx.ev.p; if(p!=null && perms(z.st,p,'artifact').length) z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'bf',q:'artifact',n:1,dest:'gy',desc:'Sacrifica un artefacto'}); makeTokens(z.st,z.s,TOKDEF.treasure,1,false); });
+  cx('plague', /^each player who can't discards a card$/i, [], (z)=>{ for(const p of alive(z.st)) if(!perms(z.st,p,'').some(id=>{ const f = face(z.st,z.st.C[id]); return isT(f,'creature')||isT(f,'planeswalker'); }) && z.st.P[p].hand.length) z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'hand',q:'',n:1,dest:'gy',desc:'Descarta una carta'}); });
+  cx('jetkick', /^if this spell was kicked, gain control of that creature until end of turn, untap it, and it gains haste until end of turn$/i, [], (z)=>{ const C = z.LC; if(!(z.ctx.cast && z.ctx.cast.kicked) || !C || C.zone!=='bf') return; if(C.ctl!==z.s){ C.stealFrom = C.ctl; C.ctl = z.s; } C.tap = false; C.tmp.kw.push('haste'); C.since = -99; inv(z.st); z.D(`Gana el control de ${face(z.st,C).name}`); }, {last:true});
+  cx('hawksteal', /^gain control of up to one target artifact for as long as you control this creature$/i, [{k:'perm', q:'artifact', up:true}], (z)=>{ const C = z.C[0]; if(C){ C.ctl = z.s; inv(z.st); z.D(`Gana el control de ${face(z.st,C).name}`); } });
+  cx('attachEq', /^(?:you may )?attach (?:up to one )?target equipment you control to target (attacking )?creature(?: you control)?$/i, (m)=>[{k:'perm', q:'equipment', ctl:'you'},{k:'perm', q:(m[1]?'attacking ':'')+'creature', ctl:'you'}], (z)=>{ const E0 = z.C[0], C = z.C[1]; if(E0 && C){ E0.att = C.id; inv(z.st); z.D(`${face(z.st,E0).name} se anexa a ${face(z.st,C).name}`); } });
+  cx('hammer', /^you may attach that equipment to target creature you control$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ const E0 = z.ctx.ev && z.st.C[z.ctx.ev.c]; const C = z.C[0]; if(E0 && C){ E0.att = C.id; inv(z.st); } });
+  cx('sabertooth', /^you may return another creature you control to its owner's hand$/i, [], (z)=>[{op:'pick', zone:'bf', who:'you', q:'creature', n:1, up:true, other:true, dest:'hand', desc:'Devuelve otra criatura'}]);
+  cx('sokka', /^discard up to two cards, then draw that many cards$/i, [], ()=>[{op:'pick', zone:'hand', who:'you', q:'', n:2, up:true, dest:'gy', desc:'Descarta hasta dos', rest:[{op:'cx', id:'drawpicked', tis:[], m:['','0']}]}]);
+  cx('tunnel', /^discard any number of cards, then draw that many cards plus one$/i, [], ()=>[{op:'pick', zone:'hand', who:'you', q:'', n:99, up:true, dest:'gy', desc:'Descarta las que quieras', rest:[{op:'cx', id:'drawpicked', tis:[], m:['','1']}]}]);
+  CXR.drawpicked = (z)=>{ draw(z.st,z.s,((z.ctx.picked||[]).length)+(+z.m[1]||0)); };
+  cx('raphael', /^each player may discard their hand and draw seven cards$/i, [], (z)=>{ for(const p of alive(z.st)){ for(const id of [...z.st.P[p].hand]) move(z.st,id,'gy'); draw(z.st,p,7); } z.D('Cada jugador descarta su mano y roba siete'); });
+  cx('boromir', /^if no mana was spent to cast it, counter that spell$/i, [], (z)=>{ const id = z.ctx.ev && z.ctx.ev.c; const o = z.st.stack.find(x=>x.k==='spell' && x.card===id); if(!o) return; const sp = o.cast && o.cast.spent || {}; const tot = Object.values(sp).reduce((a,b)=>a+(+b||0),0); if(tot===0){ z.st.stack.splice(z.st.stack.indexOf(o),1); move(z.st,o.card,'gy'); z.D(`Contrarresta ${cn(z.st,o.card)}`); } });
+  cx('aven', /^exile target spell\. it becomes plotted$/i, [{k:'spell', q:''}], (z)=>{ const r = z.R[0]; const o = r && z.st.stack.find(x=>x.sid===r.sid); if(!o) return; z.st.stack.splice(z.st.stack.indexOf(o),1); move(z.st,o.card,'ex'); z.st.C[o.card].plot = z.st.turn; z.D(`${cn(z.st,o.card)} queda exiliada y preparada (podrá lanzarse gratis en un turno posterior)`); });
+  cx('playthese', /^you may play (?:those cards|that card|them) (this turn|until your next end step|until the end of your next turn)$/i, [], (z)=>{ const ids = z.lastEx() || []; const t = /this turn/i.test(z.m[1]) ? z.st.turn : z.st.turn + z.st.order.length; for(const id of ids){ const c = z.st.C[id]; if(c && c.zone==='ex') c.playT = t; } if(ids.length) z.D('Puedes jugar las cartas exiliadas'); });
+  cx('xcombat', /^after this phase, there is an additional combat phase$/i, [], (z)=>{ z.st.xCombat = (z.st.xCombat||0)+1; z.D('Habrá una fase de combate adicional'); });
+  cx('spinner', /^target land you control becomes an x\/x elemental creature with trample and haste until end of turn, where x is the number of enchantments you control$/i, [{k:'perm', q:'land', ctl:'you'}], (z)=>{ const n = perms(z.st,z.s,'enchantment').length; return [{op:'animate', ti:z.tis[0], pow:n, tou:n, sub:'Elemental', kw:['trample','haste']}]; });
+  cx('stillland', /^(it's|they're) still (a land|lands)$/i, [], ()=>{});
+  cx('spine', /^return it to its owner's hand$/i, [], (z)=>{ if(z.src && ['gy','ex'].includes(z.src.zone)) move(z.st,z.src.id,'hand'); });
+  cx('flickward', /^return this aura to its owner's hand$/i, [], (z)=>{ if(z.src && z.src.zone==='bf') move(z.st,z.src.id,'hand'); });
+  cx('splash', /^if that creature is an? (.+?), draw a card$/i, [], (z)=>{ const C = z.LC; const ts = z.m[1].toLowerCase().split(/, (?:or )?| or /); if(C && ts.some(t=>isT(face(z.st,C),t.trim()))) draw(z.st,z.s,1); }, {last:true});
+  cx('boomerang', /^if you controlled that permanent, draw a card$/i, [], (z)=>{ const C = z.LC; if(C && C.own===z.s) draw(z.st,z.s,1); }, {last:true});
+  cx('pantlaza', /^you may discover x, where x is that creature's toughness$/i, [], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; const n = C && C.zone==='bf' ? Math.max(0,tough(z.st,C)) : Math.max(0,(z.ctx.ev&&z.ctx.ev.tou)||0); return [{op:'discover', n}]; });
+  cx('krasis', /^you gain half x life and draw half x cards\. round down each time$/i, [], (z)=>{ const x = (z.ctx.ev && z.ctx.ev.x) || z.X || 0; const h = Math.floor(x/2); gainL(z.st,z.s,h); draw(z.st,z.s,h); z.D(`Gana ${h} vidas y roba ${h}`); });
+  cx('sanctumfh', /^add x mana of any one color, where x is the number of shrines you control$/i, [], (z)=>{ const n = perms(z.st,z.s,'shrine').length; if(n) z.st.pend.push({id:pid(z.st),k:'askcolor',s:z.s,n,desc:`Añade ${n} maná de un color`}); });
+  cx('throne', /^spend only mana of the chosen color/i, [], ()=>{});
+  cx('scorpion', /^if a creature died this turn, target creature you control connives$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ if(z.st.diedT!==z.st.turn || !z.C[0]) return; draw(z.st,z.s,1); z.st.pend.push({id:pid(z.st),k:'pick',s:z.s,owner:z.s,zone:'hand',q:'',n:1,dest:'connive',src:z.C[0].id,desc:'Descarta (conspirar)'}); });
+  cx('guidesouls', /^you gain 1 life and get \{e\}$/i, [], (z)=>{ gainL(z.st,z.s,1); z.st.P[z.s].energy = (z.st.P[z.s].energy||0)+1; });
+  cx('vigorall', /^target creature gets \+1\/\+1 and gains (.+) until end of turn\. untap it$/i, [{k:'perm', q:'creature'}], (z)=>{ const C = z.C[0]; if(!C) return; C.tmp.p++; C.tmp.t++; for(const k of kwParse(z.m[1])) C.tmp.kw.push(k); C.tap = false; inv(z.st); });
+  cx('airbasc', /^if this enchantment has four or more quest counters on it, exile up to one target creature you control, then return it to the battlefield under its owner's control$/i, [{k:'perm', q:'creature', ctl:'you', up:true}], (z)=>{ if(!z.src || (z.src.cnt.quest||0)<4 || !z.C[0]) return; const id = z.C[0].id, own = z.C[0].own; move(z.st,id,'ex'); move(z.st,id,'bf',{ctl:own}); });
+  cx('swordhh', /^exile up to one target creature you own, then search your library for a basic land card\. put both cards onto the battlefield under your control, then shuffle$/i, [{k:'perm', q:'creature', up:true}], (z)=>{ const C = z.C[0]; if(C && C.own===z.s){ move(z.st,C.id,'ex'); move(z.st,C.id,'bf',{ctl:z.s}); } return [{op:'pick', zone:'lib', who:'you', q:'basic land', n:1, up:true, dest:'bf', shuffle:true, desc:'Busca una tierra básica'}]; });
+  cx('aangrev', /^reveal those cards, put them into your hand(?:, then shuffle)?$/i, [], ()=>{});
+  cx('gix2', /^put two \+1\/\+1 counters on up to one creature$/i, [{k:'perm', q:'creature', up:true}], (z)=>{ const C = z.C[0]; if(C){ const k = cntMod(z.st,C,'+1/+1',2); C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+k; counterTrig(z.st,C.ctl,'+1/+1',k,C.id); inv(z.st); z.D(`${k} contadores +1/+1 en ${face(z.st,C).name}`); } });
+  cx('glory', /^choose a color\. creatures you control gain protection from the chosen color until end of turn$/i, [], (z)=>{ z.st.pend.push({id:pid(z.st),k:'askcolor',s:z.s,prot:true,desc:'Elige un color: tus criaturas ganan protección'}); });
+  cx('guidee', /^you gain 1 life and get \{e\}\s*\.?$/i, [], (z)=>{ gainL(z.st,z.s,1); z.st.P[z.s].energy = (z.st.P[z.s].energy||0)+1; });
+  cx('heibai3', /^you may put that card onto the battlefield\.*$/i, [], ()=>{});
+  cx('hiddenblade', /^if that creature is an? (\w+), it gains (\w+(?: \w+)?) until end of turn$/i, [], (z)=>{ const C = (z.src && z.src.att && z.st.C[z.src.att]) || z.LC; if(C && isT(face(z.st,C),z.m[1].toLowerCase())){ C.tmp.kw.push(z.m[2].toLowerCase()); inv(z.st); } });
+  cx('xnot0', /^x can't be 0$/i, [], ()=>{});
+  cx('keeperland2', /^if that player controls more lands than you, you may search your library for a basic plains card, put it onto the battlefield tapped(?:, then shuffle)?$/i, [], (z)=>{ const p = z.st.active; if(p!=null && p!==z.s && perms(z.st,p,'land').length > perms(z.st,z.s,'land').length) return [{op:'pick', zone:'lib', who:'you', q:'basic plains', n:1, up:true, dest:'bft', shuffle:true, desc:'Busca una Llanura básica'}]; });
+  cx('knightwo2', /^if an opponent controls more lands than you, you may search your library for a plains card, put it onto the battlefield(?:, then shuffle)?$/i, [], (z)=>{ if(OPPS(z.st,z.s).some(p=>perms(z.st,p,'land').length > perms(z.st,z.s,'land').length)) return [{op:'pick', zone:'lib', who:'you', q:'plains', n:1, up:true, dest:'bf', shuffle:true, desc:'Busca una Llanura'}]; });
+  cx('choosetgt', /^choose target creature( you control)?$/i, (m)=>[{k:'perm', q:'creature', ctl:m[1]?'you':undefined}], ()=>{});
+  cx('revive2', /^until end of turn, that creature gains "when this creature dies, return it to the battlefield tapped under its owner's control\.?"$/i, [], (z)=>{ const C = z.LC; if(C){ C.tmp.revive = true; z.D(`${face(z.st,C).name} volverá si muere este turno`); } }, {last:true});
+  cx('tokhaste', /^that token gains haste$/i, [], (z)=>{ let best = null, bn = -1; for(const id of z.st.bf){ const c = z.st.C[id]; if(c.tok && c.ctl===z.s){ const n = parseInt(String(id).slice(1),10)||0; if(n>bn){ bn = n; best = c; } } } if(best){ best.tmp.kw.push('haste'); best.since = -99; inv(z.st); } });
+  cx('itnoblock', /^it can't block this turn$/i, [], (z)=>{ const C = z.LC; if(C){ C.tmp.noBlock = true; } }, {last:true});
+  cx('scholar4', /^if you don't put the card onto the battlefield, put it into your hand\.*$/i, [], ()=>{});
+  cx('swordhh1', /^exile up to one target creature you own, then search your library for a basic land card$/i, [{k:'perm', q:'creature', up:true}], (z)=>{ const C = z.C[0]; if(C && C.own===z.s){ move(z.st,C.id,'ex'); move(z.st,C.id,'bf',{ctl:z.s}); } return [{op:'pick', zone:'lib', who:'you', q:'basic land', n:1, up:true, dest:'bf', shuffle:true, desc:'Busca una tierra básica'}]; });
+  cx('swordhh2', /^put both cards onto the battlefield under your control(?:, then shuffle)?$/i, [], ()=>{});
+  cx('eowyn2', /^(?:then )?if you control (\w+) or more (\w+), draw a card$/i, [], (z)=>{ if(crs(z.st,z.s,PLUR(z.m[2])).length >= (NUMS[z.m[1].toLowerCase()]||+z.m[1])) draw(z.st,z.s,1); });
+  cx('galion1', /^choose up to one target creature you control$/i, [{k:'perm', q:'creature', ctl:'you', up:true}], ()=>{});
+  cx('galion2', /^its base power and toughness become equal to (?:~|[a-z]+)'s power and toughness until end of turn$/i, [], (z)=>{ const C = z.LC; if(C && z.src){ C.tmp.base = power(z.st,z.src); C.tmp.baseT = tough(z.st,z.src); inv(z.st); } }, {last:true});
+  cx('waterasc2', /^if it has four or more quest counters on it, draw a card$/i, [], (z)=>{ if(z.src && (z.src.cnt.quest||0)>=4) draw(z.st,z.s,1); });
+  cx('warriorres', /^if you control a creature with a \+1\/\+1 counter on it that attacked this turn, draw a card$/i, [], (z)=>{ if(crs(z.st,z.s).some(id=>{ const c = z.st.C[id]; return (c.cnt['+1/+1']||0)>0 && c.atkT===z.st.turn; })) draw(z.st,z.s,1); });
+  cx('jocasta', /^if this card is in your graveyard, you may return it to the battlefield tapped and attacking$/i, [], (z)=>{ if(z.src && z.src.zone==='gy'){ move(z.st,z.src.id,'bf',{ctl:z.s, tapped:true}); z.src.atk = {p:OPPS(z.st,z.s)[0]}; } });
+  cx('spiderbot', /^you may search your library for a basic land card, reveal it, then shuffle and put that card on top$/i, [], ()=>[{op:'pick', zone:'lib', who:'you', q:'basic land', n:1, up:true, dest:'libtop', shuffle:true, desc:'Busca una tierra básica (encima)'}]);
+  cx('earthking', /^search your library for up to that many basic land cards, put them onto the battlefield tapped(?:, then shuffle)?$/i, [], (z)=>[{op:'pick', zone:'lib', who:'you', q:'basic land', n:(z.ctx.ev && (z.ctx.ev.n || (z.ctx.ev.ids||[]).length)) || 1, up:true, dest:'bft', shuffle:true, desc:'Busca tierras básicas'}]);
+  cx('torgal', /^that creature enters with an additional \+1\/\+1 counter on it for each dog (?:and\/or|or) wolf you control$/i, [], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(C && C.zone==='bf'){ const n = crs(z.st,z.s).filter(id=>{ const f = face(z.st,z.st.C[id]); return isT(f,'dog')||isT(f,'wolf'); }).length; if(n){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+n; inv(z.st); } } });
+  cx('reality', /^enchanted permanent's controller sacrifices it$/i, [], (z)=>{ const id = z.src && z.src.lastAtt; if(id && z.st.C[id] && z.st.C[id].zone==='bf') move(z.st,id,'gy'); });
+  cx('yshtola', /^then if it's the first end step of the turn, there is an additional end step after this step$/i, [], ()=>{});
+  cx('lorcan', /^you may pay life equal to its mana value\. if you do, put it onto the battlefield under your control$/i, [], (z)=>{ const c = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(c && c.zone==='gy'){ const mv = mvOf(face(z.st,c)); if(z.st.P[z.s].life > mv){ z.st.P[z.s].life -= mv; move(z.st,c.id,'bf',{ctl:z.s}); z.D(`Paga ${mv} vidas y pone ${cn(z.st,c.id)} en el campo`); } } });
+  cx('jyscal', /^if you put a counter on a creature this turn, investigate$/i, [], (z)=>{ if(z.st.cntT && z.st.cntT[z.s]===z.st.turn) makeTokens(z.st,z.s,TOKDEF.clue,1,false); });
+  cx('mangara', /^if two or more of those creatures are attacking you (?:and\/or|or) planeswalkers you control, draw a card$/i, [], (z)=>{ const n = z.st.bf.filter(id=>{ const c = z.st.C[id]; return c.atk && (c.atk.p===z.s || (c.atk.pw && z.st.C[c.atk.pw] && z.st.C[c.atk.pw].ctl===z.s)); }).length; if(n>=2) draw(z.st,z.s,1); });
+  cx('ridersmark', /^if this creature attacked this turn, return it to its owner's hand\. if you do, create a number of 1\/1 white human soldier creature tokens equal to its toughness$/i, [], (z)=>{ const C = z.src; if(C && C.zone==='bf' && C.atkT===z.st.turn){ const t = Math.max(0,tough(z.st,C)); move(z.st,C.id,'hand'); makeTokens(z.st,z.s,TK('Human Soldier','Human Soldier',1,1,['W']),t,false); } });
+  cx('rasaad', /^if you have the initiative, double the toughness of each creature you control until end of turn$/i, [], (z)=>{ if(z.st.initiative!==z.s) return; for(const id of crs(z.st,z.s)){ const C = z.st.C[id]; C.tmp.t += Math.max(0,tough(z.st,C)); } inv(z.st); });
+  cx('venser', /^return target spell or permanent to its owner's hand$/i, [{k:'perm', q:'', up:true}], (z)=>{ const C = z.C[0]; if(C && C.zone==='bf'){ move(z.st,C.id,'hand'); z.D(`Devuelve ${cn(z.st,C.id)} a la mano`); } });
+  cx('wanderer', /^for each player, choose a creature that player controls\. each player sacrifices all creatures they control not chosen this way$/i, [], (z)=>{ for(const p of alive(z.st)) if(crs(z.st,p).length) z.st.pend.push({id:pid(z.st),k:'pick',s:z.s,owner:z.s,zone:'bf',any:true,ctlP:p,q:'creature',n:1,dest:'keepsacof',victim:p,desc:`Elige la criatura de ${nm(z.st,p)} que se queda`}); });
+  cx('firedrill', /^permanents your opponents control lose hexproof and indestructible until end of turn$/i, [], (z)=>{ for(const id of z.st.bf){ const c = z.st.C[id]; if(c.ctl!==z.s) c.tmp.lose = ['hexproof','indestructible']; } inv(z.st); z.D('Los permanentes rivales pierden antimaleficio e indestructible'); });
+  cx('tamcolors', /^target creature you control becomes all colors until end of turn$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ const C = z.C[0]; if(C){ C.over = Object.assign({}, face0(z.st,C), {colors:['W','U','B','R','G']}); C.overEOT = true; inv(z.st); } });
+  cx('bankbuster', /^then if there are no charge counters on this vehicle, create a treasure token and a 1\/1 colorless pilot creature token with "this token crews vehicles as though its power were 2 greater\."$/i, [], (z)=>{ if(z.src && !(z.src.cnt.charge>0)){ makeTokens(z.st,z.s,TOKDEF.treasure,1,false); makeTokens(z.st,z.s,TK('Pilot','Pilot',1,1,[],'This token crews Vehicles as though its power were 2 greater.'),1,false); } });
+  cx('gourmand2', /^if you do, draw a card and (?:this creature|~) can't be blocked this turn$/i, [], (z)=>{ draw(z.st,z.s,1); if(z.src) z.src.tmp.unbl = true; });
+  cx('smoke', /^when you do, target creature you control can't be blocked this turn$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ if(z.C[0]) z.C[0].tmp.unbl = true; });
+  cx('glory1', /^choose a color$/i, [], ()=>{});
+  cx('glory2', /^creatures you control gain protection from the chosen color until end of turn$/i, [], (z)=>{ z.st.pend.push({id:pid(z.st),k:'askcolor',s:z.s,prot:true,desc:'Elige un color: tus criaturas ganan protección'}); });
+  cx('lorcan1', /^you may pay life equal to its mana value$/i, [], (z)=>{ const c = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(c && c.zone==='gy'){ const mv = mvOf(face(z.st,c)); if(z.st.P[z.s].life > mv){ z.st.P[z.s].life -= mv; move(z.st,c.id,'bf',{ctl:z.s}); z.D(`Paga ${mv} vidas y pone ${cn(z.st,c.id)} en el campo`); } } });
+  cx('lorcan2', /^if you do, put it onto the battlefield under your control$/i, [], ()=>{});
+  cx('lorcan3', /^it's an? (\w+) in addition to its other types$/i, [], ()=>{});
+  cx('goadt', /^goad target creature(?: an opponent controls| you don't control)?$/i, [{k:'perm', q:'creature', ctl:'opp'}], (z)=>{ const C = z.C[0]; if(C){ C.goad = {by:z.s, turn:z.st.turn}; z.D(`${face(z.st,C).name} queda incitada`); } });
+  cx('accum', /^put each of those cards into your hand instead if there are three or more lesson cards in your graveyard$/i, [], (z)=>{ if(z.st.P[z.s].gy.filter(id=>isT(face(z.st,z.st.C[id]),'lesson')).length<3) return; const p = z.st.pend.find(x=>x.k==='pick' && x.s===z.s && x.zone==='top'); if(p){ p.n = p.look||3; p.up = true; p.desc = 'Coge las que quieras (tienes 3 Lecciones)'; } });
+  cx('alexios', /^that player gains control of (?:~|alexios), untaps it, and puts a \+1\/\+1 counter on it$/i, [], (z)=>{ const p = z.ctx.ev && z.ctx.ev.p; const C = z.src; if(p==null || !C || C.zone!=='bf') return; C.ctl = p; C.tap = false; C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+1; C.since = -99; inv(z.st); z.D(`${nm(z.st,p)} gana el control de ${face(z.st,C).name}`); });
+  cx('bilbo', /^if the gift was promised, players can't cast spells this turn$/i, [], ()=>{});
+  cx('boreas', /^choose an opponent who controls more lands than you$/i, [], ()=>{});
+  cx('caparocti', /^you may tap two untapped artifacts (?:and\/or|or) creatures you control$/i, [], ()=>{});
+  cx('confound', /^if that player had another land enter the battlefield under their control this turn, they return a land they control to its owner's hand$/i, [], (z)=>{ const p = z.st.active; if(p==null || p===z.s) return; const n = (z.st.entered||[]).filter(e=>e.turn===z.st.turn && e.ctl===p && /land/i.test(e.type)).length; if(n>=2 && perms(z.st,p,'land').length) z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'bf',q:'land',n:1,dest:'hand',desc:'Devuelve una tierra a la mano'}); });
+  cx('comeback', /^if a creature card is put into a graveyard this way, return it to the battlefield under your control$/i, [], (z)=>{ const C = z.LC; if(C && C.zone==='gy' && isT(face(z.st,C),'creature')){ move(z.st,C.id,'bf',{ctl:z.s}); (z.st.later = z.st.later||[]).push({what:'sac', ids:[C.id], turn:z.st.turn, s:z.s}); z.D(`${face(z.st,C).name} vuelve bajo tu control`); } }, {last:true});
+  cx('comeback2', /^sacrifice it at the beginning of your next end step$/i, [], ()=>{});
+  cx('curator', /^discover again for the same value$/i, [], (z)=>{ const n = (z.ctx.ev && z.ctx.ev.n) || (z.ctx.ev && z.ctx.ev.mv) || 0; if(n) return [{op:'discover', n}]; });
+  cx('demonic', /^if there are four or more card types among cards in your graveyard, instead search your library for any card, put it into your hand(?:, then shuffle)?$/i, [], (z)=>{ const TY = ['artifact','battle','creature','enchantment','instant','kindred','land','planeswalker','sorcery']; const set = new Set(); for(const id of z.st.P[z.s].gy){ const f = face(z.st,z.st.C[id]); for(const t of TY) if(isT(f,t)) set.add(t); } if(set.size<4) return; const p = z.st.pend.find(x=>x.k==='pick' && x.s===z.s && x.zone==='lib'); if(p){ p.q = ''; p.desc = 'Busca cualquier carta (delirio)'; } });
+  cx('elven1', /^scry 3, then you may reveal the top card of your library$/i, [], ()=>[{op:'scry', n:'3'},{op:'cx', id:'elven2run', tis:[], m:[]}]);
+  CXR.elven2run = (z)=>{ const p = [...z.st.pend].reverse().find(x=>x.k==='scry' && x.s===z.s); if(p){ p.after = 'elven'; return; } const id = z.st.P[z.s].lib[0]; if(id && isT(face(z.st,z.st.C[id]),'creature')) draw(z.st,z.s,1); };
+  cx('elven2', /^if a creature card is revealed this way, draw a card$/i, [], ()=>{});
+  cx('forgotten', /^you may move any number of \+1\/\+1 counters from this creature onto other creatures$/i, [], ()=>{});
+  cx('hedge', /^put them onto the battlefield tapped$/i, [], (z)=>{ for(const id of (z.ctx.ev && z.ctx.ev.ids) || []){ const c = z.st.C[id]; if(c && c.zone==='gy' && isT(face(z.st,c),'land')) move(z.st,id,'bf',{ctl:z.s, tapped:true}); } });
+  cx('jetrebel', /^you may put a creature card with mana value (\d+) or less from among them onto the battlefield tapped and attacking$/i, [], (z)=>[{op:'pick', zone:'top', look:7, who:'you', q:'creature', n:1, up:true, mvMax:+z.m[1], dest:'bft', rest:'bottom', desc:'Pon una criatura atacando'}]);
+  cx('jetrebel2', /^put the rest on the bottom of your library in a random order$/i, [], ()=>{});
+  cx('kenessos', /^look at the top card of your library\. if it's an? (.+?) creature card, you may put it onto the battlefield\. if you don't put the card onto the battlefield, you may reveal it and put it into your hand$/i, [], (z)=>{ const id = z.st.P[z.s].lib[0]; if(!id) return; const f = face(z.st,z.st.C[id]); const ts = z.m[1].toLowerCase().split(/, (?:or )?| or /); if(isT(f,'creature') && ts.some(t=>isT(f,t.trim()))) move(z.st,id,'bf',{ctl:z.s}); else move(z.st,id,'hand'); });
+  cx('lulu', /^choose target creature attacking you$/i, [{k:'perm', q:'attacking creature', ctl:'opp'}], ()=>{});
+  cx('mirri', /^each opponent can't block with more than one creature this combat$/i, [], (z)=>{ z.st.oneBlock = {turn:z.st.turn, by:z.s}; z.D('Cada oponente solo puede bloquear con una criatura'); });
+  cx('molemod', /^you may put a permanent card from among them onto the battlefield$/i, [], ()=>[{op:'pick', zone:'top', look:3, who:'you', q:'permanent', n:1, up:true, dest:'bf', rest:'bottom', desc:'Pon un permanente en el campo'}]);
+  cx('gyatso', /^you may airbend that creature$/i, [], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(C && C.zone==='bf'){ move(z.st,C.id,'ex'); z.st.C[C.id].airb = true; z.D(`${cn(z.st,C.id)} se exilia por airbend`); } });
+  cx('nibel', /^if this spell was cast from a graveyard, discard your hand and draw four cards$/i, [], (z)=>{ if(!z.ctx.cast || z.ctx.cast.from!=='gy') return; for(const id of [...z.st.P[z.s].hand]) move(z.st,id,'gy'); draw(z.st,z.s,4); });
+  cx('nissa', /^they become 5\/5 elemental creatures with flying and haste until end of turn$/i, [], (z)=>{ const ids = (z.ctx.picked && z.ctx.picked.length) ? z.ctx.picked : z.tis.map(i=>z.R[i]&&z.R[i].c).filter(Boolean); return [{op:'animate', all:'land', pow:5, tou:5, sub:'Elemental', kw:['flying','haste'], only:ids}]; });
+  cx('haze', /^prevent all damage that would be dealt this turn by creatures your opponents control$/i, [], (z)=>{ z.st.fogOpp = {turn:z.st.turn, s:z.s}; z.D('Se previene el daño de las criaturas rivales este turno'); });
+  cx('ostrich', /^you may put a land card from among them into your hand$/i, [], ()=>[{op:'pick', zone:'top', look:3, who:'you', q:'land', n:1, up:true, dest:'hand', rest:'gy', desc:'Coge una tierra'}]);
+  cx('ostrich2', /^if you don't, put a \+1\/\+1 counter on this creature$/i, [], ()=>{});
+  cx('planetarium', /^look at the top card of your library$/i, [], ()=>[{op:'scry', n:'1'}]);
+  cx('princessyue', /^if she was a nonland creature, return this card to the battlefield tapped under your control$/i, [], (z)=>{ if(z.src && z.src.zone==='gy'){ move(z.st,z.src.id,'bf',{ctl:z.s,tapped:true}); z.src.over = {name:'Moon', type:'Land', text:'{T}: Add {C}.', pow:'', tou:'', kw:[], colors:[], cost:''}; inv(z.st); } });
+  cx('princess2', /^she's a land named moon$|^she gains "\{t\}: add \{c\}\."$/i, [], ()=>{});
+  cx('raphleo', /^if it's the first combat phase of the turn, untap one or two target attacking creatures$/i, [{k:'perm', q:'attacking creature'},{k:'perm', q:'attacking creature', up:true}], (z)=>{ if(z.st.combatN && z.st.combatN.turn===z.st.turn && z.st.combatN.n>1) return; for(const C of z.C) if(C) C.tap = false; });
+  cx('reckless', /^whenever a creature you control dealt damage this way dies this turn, add \{r\}$/i, [], ()=>{});
+  cx('reluct', /^if it had counters on it, put those counters on up to one target creature$/i, [{k:'perm', q:'creature', up:true}], (z)=>{ const e = z.ctx.ev; const C = z.C[0]; if(e && e.cnt && C){ for(const k in e.cnt) if(e.cnt[k]>0) C.cnt[k] = (C.cnt[k]||0)+e.cnt[k]; inv(z.st); } });
+  cx('renewed', /^for each token you control of the chosen type that entered this turn, create a token that's a copy of it$/i, [], (z)=>{ const t = z.src && z.src.chosenType; if(!t) return; const ids = (z.st.entered||[]).filter(e=>e.turn===z.st.turn && e.ctl===z.s).map(e=>e.id).filter(id=>z.st.C[id] && z.st.C[id].tok && z.st.C[id].zone==='bf' && isT(face(z.st,z.st.C[id]),String(t).toLowerCase())); for(const id of ids){ const C = z.st.C[id]; const nid = 't'+(++z.st.nid); const tk = z.st.C[nid] = newCard(nid,C.d,z.s); tk.tok = true; tk.zone = 'lib'; move(z.st,nid,'bf',{ctl:z.s}); } if(ids.length) z.D(`Copia ${ids.length} ficha(s)`); });
+  cx('rinoa', /^you may return one of them to the battlefield tapped under its owner's control with a flying counter on it$/i, [], (z)=>[{op:'pick', zone:'gy', who:'you', q:'creature', n:1, up:true, only:(z.ctx.ev && z.ctx.ev.ids) || [], dest:'bft', desc:'Devuelve una al campo'}]);
+  cx('rohirrim', /^put that card onto the battlefield attached to that creature, then put the rest on the bottom of your library in a random order$/i, [], ()=>{});
+  cx('rousing', /^until end of turn, you don't lose this mana as steps and phases end$/i, [], ()=>{});
+  cx('rousing2', /^exile ~ with three time counters on it$/i, [], ()=>{});
+  cx('royal', /^create a royal role token attached to that creature$/i, [], (z)=>{ const C = z.LC; if(C){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+1; C.tmp.kw.push('ward'); inv(z.st); z.D('Rol Real: +1/+1 y custodia'); } }, {last:true});
+  cx('rydia', /^return target saga card with mana value x from your graveyard to the battlefield with a finality counter on it$/i, [], (z)=>[{op:'pick', zone:'gy', who:'you', q:'saga', n:1, mvMax:z.X, dest:'bf', desc:'Devuelve una Saga'}]);
+  cx('prepared', /^(?:then )?if .+?, this creature becomes prepared$/i, [], ()=>{});
+  cx('smuggler', /^you may put up to two creature (?:and\/or|or) land cards from among the milled cards into your hand$/i, [], (z)=>[{op:'pick', zone:'gy', who:'you', q:'creature or land', n:2, up:true, only:z.lastMilled ? z.lastMilled() : [], dest:'hand', desc:'Coge hasta dos de las molidas'}]);
+  cx('dummy', /^you may put a land card milled this way into your hand$/i, [], (z)=>[{op:'pick', zone:'gy', who:'you', q:'land', n:1, up:true, only:z.lastMilled ? z.lastMilled() : [], dest:'hand', desc:'Coge la tierra molida'}]);
+  cx('dummy2', /^you gain 2 life if a lesson card is milled this way$/i, [], (z)=>{ const ids = z.lastMilled ? z.lastMilled() : []; if(ids.some(id=>isT(face(z.st,z.st.C[id]),'lesson'))) gainL(z.st,z.s,2); });
+  cx('spelunk', /^if you put a cave onto the battlefield this way, you gain 4 life$/i, [], ()=>{});
+  cx('strengthwill', /^until end of turn, target creature you control gains indestructible and "whenever this creature is dealt damage, put that many \+1\/\+1 counters on it\."$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ const C = z.C[0]; if(C){ C.tmp.kw.push('indestructible'); inv(z.st); } });
+  cx('stadium1', /^remove a point counter from this artifact$/i, [], (z)=>{ if(z.src && z.src.cnt.point>0){ z.src.cnt.point--; inv(z.st); } });
+  cx('stadium2', /^then if it has ten or more point counters on it, remove them all and that player loses the game$/i, [], (z)=>{ if(z.src && (z.src.cnt.point||0)>=10){ z.src.cnt.point = 0; const p = z.ctx.ev && z.ctx.ev.p; if(p!=null) z.st.P[p].lost = true; } });
+  cx('droplet1', /^put that many charge counters on this artifact$/i, [], (z)=>{ if(z.src){ z.src.cnt.charge = (z.src.cnt.charge||0)+((z.ctx.ev&&z.ctx.ev.n)||0); inv(z.st); } });
+  cx('droplet2', /^you may remove a charge counter from this artifact$/i, [], (z)=>{ if(z.src && z.src.cnt.charge>0){ z.src.cnt.charge--; inv(z.st); } });
+  cx('timetwist', /^if it enters as a creature, it enters with an additional \+1\/\+1 counter on it$/i, [], ()=>{});
+  cx('darkcrystal', /^put target creature card exiled with ~ onto the battlefield tapped under your control with two additional \+1\/\+1 counters on it$/i, [], (z)=>{ const ids = (z.st.links && z.src && z.st.links[z.src.id]) || []; const opts = Object.values(z.st.C).filter(c=>c.zone==='ex' && isT(face(z.st,c),'creature')).map(c=>c.id); return [{op:'pick', zone:'anyex', who:'you', q:'creature', n:1, only:opts, dest:'bft', desc:'Elige la criatura exiliada'}]; });
+  cx('wanderer2', /^return that card to the battlefield under its owner's control at the beginning of that player's next end step$/i, [], (z)=>{ const C = z.LC; if(C && C.zone==='ex') (z.st.later = z.st.later||[]).push({what:'returnown', ids:[C.id], turn:z.st.turn}); }, {last:true});
+  cx('vibranium', /^create a tapped vibranium token$/i, [], (z)=>{ makeTokens(z.st,z.s,{name:'Vibranium',type:'Token Artifact — Vibranium',text:'{T}, Sacrifice this artifact: Add one mana of any color.'},1,true); });
+  cx('valk', /^non-angel creature you control dies, return that card to the battlefield under its owner's control with a \+1\/\+1 counter on it$/i, [], (z)=>{ const c = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(c && c.zone==='gy' && !c.tok){ move(z.st,c.id,'bf',{ctl:c.own}); c.cnt['+1/+1'] = (c.cnt['+1/+1']||0)+1; c.over = Object.assign({}, face0(z.st,c), {type: String(face0(z.st,c).type)+' Angel', kw:(face0(z.st,c).kw||[]).concat(['Flying'])}); inv(z.st); } });
+  cx('valk2', /^it has flying and is an angel in addition to its other types$/i, [], ()=>{});
+  cx('wellld', /^you may pay \{x\}, where x is less than or equal to the amount of life you gained$/i, [], ()=>{});
+  cx('zeroball', /^if x is 6 or more, return a creature card put into a graveyard this way to the battlefield under your control$/i, [], (z)=>{ if(z.X<6) return; return [{op:'pick', zone:'anygy', who:'you', q:'creature', n:1, up:true, dest:'bf', desc:'Devuelve una criatura'}]; });
+  cx('selfsq', /^prevent all damage that would be dealt to you this turn$/i, [], (z)=>{ z.st.P[z.s].noDmgT = z.st.turn; z.D('Se previene el daño que te harían este turno'); });
+  cx('ryan', /^exile cards from the top of your library until you exile a nonland card$/i, [], (z)=>{ const P = z.st.P[z.s]; const seen = []; while(P.lib.length){ const id = P.lib[0]; move(z.st,id,'ex'); seen.push(id); if(!isT(face(z.st,z.st.C[id]),'land')) break; } const last = seen[seen.length-1]; if(last){ z.st.C[last].playT = z.st.turn; } for(const id of seen.slice(0,-1)){ const c = z.st.C[id]; if(c.zone==='ex'){ const ex = z.st.P[c.own].ex; ex.splice(ex.indexOf(id),1); c.zone = 'lib'; P.lib.push(id); } } z.D(`Exilia hasta ${last?cn(z.st,last):'nada'}: puedes lanzarla este turno`); });
+  cx('ryan2', /^put the exiled cards not cast this way on the bottom of your library in a random order$/i, [], ()=>{});
+  cx('glimpse2', /^at the beginning of the next end step, if any of those cards remain exiled, put them into your graveyard, then create a 0\/1 colorless eldrazi spawn creature token/i, [], ()=>{});
+  cx('kodama', /^if it wasn't put onto the battlefield with this ability, you may put a permanent card with equal or lesser mana value from your hand onto the battlefield$/i, [], (z)=>{ const c = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(!c) return; return [{op:'pick', zone:'hand', who:'you', q:'permanent', n:1, up:true, mvMax:mvOf(face(z.st,c)), dest:'bf', desc:'Pon un permanente de tu mano'}]; });
+  cx('callcopper', /^create a 1\/1 white human soldier creature token for each/i, [], ()=>{});
+  cx('alandra', /^(?:~|alandra) and (\w+) you control each get \+x\/\+x until end of turn, where x is the number of cards in your hand$/i, [], (z)=>{ const n = z.st.P[z.s].hand.length; const L = crs(z.st,z.s).filter(id=>id===(z.src&&z.src.id) || qual(z.st,z.st.C[id],PLUR(z.m[1]))); for(const id of L){ const C = z.st.C[id]; C.tmp.p += n; C.tmp.t += n; } inv(z.st); z.D(`+${n}/+${n} hasta el final del turno`); });
+  cx('artcre', /^if it's an artifact creature, it (gets \+2\/\+2|gains trample) until end of turn$/i, [], (z)=>{ const C = z.LC; if(C && C.zone==='bf' && isT(face(z.st,C),'artifact') && isT(face(z.st,C),'creature')){ if(/trample/i.test(z.m[1])) C.tmp.kw.push('trample'); else { C.tmp.p += 2; C.tmp.t += 2; } inv(z.st); } }, {last:true});
+  cx('doran', /^it gets \+x\/\+x until end of turn, where x is the difference between its power and toughness$/i, [], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(C && C.zone==='bf'){ const n = Math.abs(power(z.st,C)-tough(z.st,C)); C.tmp.p += n; C.tmp.t += n; inv(z.st); } });
+  cx('jaws', /^target opponent loses life equal to the difference between that creature's power and its toughness$/i, [{k:'player',opp:true}], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; const n = C ? Math.abs(power(z.st,C)-tough(z.st,C)) : 0; if(z.R[0] && z.R[0].p!=null) loseL(z.st,z.R[0].p,n); z.D(`Pierde ${n} vidas`); });
+  cx('grabreins', /^until end of turn, you gain control of target creature and it gains haste$/i, [{k:'perm', q:'creature'}], (z)=>{ const C = z.C[0]; if(!C) return; if(C.ctl!==z.s){ C.stealFrom = C.ctl; C.ctl = z.s; } C.tap = false; C.tmp.kw.push('haste'); C.since = -99; inv(z.st); z.D(`Gana el control de ${face(z.st,C).name}`); });
+  cx('hornet', /^create that many 1\/1 green insect creature tokens with flying and deathtouch$/i, [], (z)=>{ const n = (z.ctx.ev && z.ctx.ev.n) || 0; makeTokens(z.st,z.s,Object.assign(TK('Insect','Insect',1,1,['G']),{kw:['Flying','Deathtouch']}),n,false); z.D(`Crea ${n} Insectos`); });
+  cx('wallrev', /^you may gain life equal to the power of target creature you control$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ const C = z.C[0]; if(C){ const n = Math.max(0,power(z.st,C)); gainL(z.st,z.s,n); z.D(`Gana ${n} vidas`); } });
+  cx('stupor', /^return target spell or nonland permanent an opponent controls to its owner's hand$/i, [{k:'perm', q:'nonland', ctl:'opp'}], (z)=>{ const C = z.C[0]; if(C && C.zone==='bf'){ move(z.st,C.id,'hand'); z.D(`Devuelve ${cn(z.st,C.id)} a la mano`); } });
+  cx('tearkick', /^if this spell was kicked, exile target nonland permanent instead$/i, [], ()=>{});
+  cx('selvala', /^its controller may draw a card if its power is greater than each other creature's power$/i, [], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(!C || C.zone!=='bf') return; const p = power(z.st,C); if(crs(z.st,null).every(id=>id===C.id || power(z.st,z.st.C[id])<p)) draw(z.st,C.ctl,1); });
+  cx('ramos', /^put a \+1\/\+1 counter on (?:~|ramos) for each of that spell's colors$/i, [], (z)=>{ const e = z.ctx.ev && z.st.C[z.ctx.ev.c]; const n = e ? (face(z.st,e).colors||[]).length : 0; if(z.src && n){ z.src.cnt['+1/+1'] = (z.src.cnt['+1/+1']||0)+cntMod(z.st,z.src,'+1/+1',n); inv(z.st); z.D(`${n} contador(es) en Ramos`); } });
+  cx('auntie1', /^draw a card if you control that creature$/i, [], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(C && C.ctl===z.s) draw(z.st,z.s,1); });
+  cx('auntie2', /^if you don't control it, its controller loses 1 life$/i, [], (z)=>{ const C = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(C && C.ctl!==z.s) loseL(z.st,C.ctl,1); });
+  cx('canopy', /^put a number of \+1\/\+1 counters on each other creature you control equal to that creature's toughness$/i, [], (z)=>{ for(const id of crs(z.st,z.s)){ if(id===(z.src&&z.src.id)) continue; const C = z.st.C[id]; const n = Math.max(0,tough(z.st,C)); if(n){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+cntMod(z.st,C,'+1/+1',n); } } inv(z.st); z.D('Contadores según la resistencia de cada criatura'); });
+  cx('kwain', /^each player may draw a card, then each player who drew a card this way gains 1 life$/i, [], (z)=>{ for(const p of alive(z.st)){ draw(z.st,p,1); gainL(z.st,p,1); } z.D('Cada jugador roba una carta y gana 1 vida'); });
+  cx('abzan', /^any number of target opponents each sacrifice a creature with the greatest power among creatures that player controls and lose 3 life$/i, [], (z)=>{ for(const p of OPPS(z.st,z.s)){ const L = crs(z.st,p); if(L.length){ const mx = Math.max(...L.map(id=>power(z.st,z.st.C[id]))); const big = L.filter(id=>power(z.st,z.st.C[id])===mx); z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'bf',q:'creature',only:null,n:1,dest:'gy',desc:`Sacrifica una de tus criaturas con más fuerza (${mx})`,maxOnly:big}); } loseL(z.st,p,3); } z.D('Los oponentes sacrifican su criatura más fuerte y pierden 3'); });
+  cx('probe', /^look at target player's hand$/i, [{k:'player'}], ()=>{});
+  cx('otterball', /^if this spell was cast from anywhere other than your hand, put a \+1\/\+1 counter on that creature$/i, [], (z)=>{ if(z.ctx.cast && z.ctx.cast.from!=='hand' && z.LC){ z.LC.cnt['+1/+1'] = (z.LC.cnt['+1/+1']||0)+1; inv(z.st); } }, {last:true});
+  cx('satyr', /^put the rest into your graveyard$/i, [], (z)=>{ const p = [...z.st.pend].reverse().find(x=>x.k==='pick' && x.s===z.s && x.zone==='top'); if(p) p.rest = 'gy'; });
+  cx('subterfuge', /^target creature gains flying and "whenever this creature deals combat damage to a player, draw that many cards" until end of turn$/i, [{k:'perm', q:'creature'}], (z)=>{ const C = z.C[0]; if(C){ C.tmp.kw.push('flying'); inv(z.st); z.D(`${face(z.st,C).name} gana vuelo`); } });
+
   function runPlan(st,s,pl,tg,ctx){
     const done = []; tg = Array.isArray(tg) ? tg : []; let tuck7 = false, XX2 = null, clashWon = null;
     ctx = ctx||{}; const X = ctx.x||0;
@@ -1528,7 +1859,7 @@ const E = (() => {
     const hurt = (ref,n) => {
       if(n<=0) return;
       if(st.shield && st.shield.turn===st.turn && (ref.p===st.shield.s || (ref.c && st.C[ref.c] && st.C[ref.c].ctl===st.shield.s))) return;
-      if(ref.p!=null){ const P = st.P[ref.p]; if(P.lost) return; if((P.protAll && s!==ref.p) || (P.protFrom||[]).includes(s)){ D(`${P.name} tiene protección: se previene el daño`); return; } if(src && hasKw(st,src,'infect')) P.poison += n; else P.life -= n; D(`${n} de daño a ${P.name}`); }
+      if(ref.p!=null){ const P = st.P[ref.p]; if(P.lost) return; if(P.noDmgT===st.turn){ D(`Se previene el daño a ${P.name}`); return; } if((P.protAll && s!==ref.p) || (P.protFrom||[]).includes(s)){ D(`${P.name} tiene protección: se previene el daño`); return; } if(src && hasKw(st,src,'infect')) P.poison += n; else P.life -= n; D(`${n} de daño a ${P.name}`); }
       else { const T = st.C[ref.c]; if(!T || T.zone!=='bf') return; const f = face(st,T);
         if(isT(f,'planeswalker') && !isT(f,'creature')) T.cnt.loyalty = (T.cnt.loyalty||0) - n;
         else if(isT(f,'battle')) T.cnt.defense = (T.cnt.defense||0) - n;
@@ -1604,7 +1935,7 @@ const E = (() => {
       if(T) last = {ctl:T.ctl, pow:power(st,T), tou:tough(st,T), mv:num(st.defs[T.d].cmc)};
       const n = stp.n!=null ? nOf(stp.n,XX) * (stp.mult||1) : 0;
       switch(stp.op){
-        case 'destroy': if(T){ lastDestroyed = [T.id]; lastDestroyedTou = tough(st,T); } if(hasKw(st,T,'indestructible')) D(`${nameOf(T.id)} es indestructible`); else { D(`Destruye ${nameOf(T.id)}`); move(st,T.id,'gy'); } break;
+        case 'destroy': if(T){ lastDestroyed = [T.id]; lastDestroyedTou = tough(st,T); } if(T && T.regenT===st.turn){ T.regenT = null; T.tap = true; T.dmg = 0; T.dt = false; T.atk = null; T.blk = null; D(`${nameOf(T.id)} se regenera`); } else if(hasKw(st,T,'indestructible')) D(`${nameOf(T.id)} es indestructible`); else { D(`Destruye ${nameOf(T.id)}`); move(st,T.id,'gy'); } break;
         case 'exile': D(`Exilia ${nameOf(T.id)}`); lastExiled = [T.id]; move(st,T.id,'ex'); break;
         case 'bounce': D(`Devuelve ${nameOf(T.id)} a la mano`); move(st,T.id,'hand'); break;
         case 'destroyall': case 'exileall': {
@@ -1652,7 +1983,7 @@ const E = (() => {
         case 'pick': {
           const who = stp.who==='target' ? (r && r.p!=null ? [r.p] : []) : stp.who==='last' ? (last ? [last.ctl] : []) : stp.who==='nextopp' ? [nextAlive(st,s)].filter(x=>x!=null && x!==s) : players(stp.who);
           for(const p of who){
-            const pk = {owner:s, any:!!stp.any, other:!!stp.other, src:ctx.src||null, zone:stp.zone, q:sub(stp.q), n:stp.n==='x' ? XX : (typeof stp.n==='number' ? stp.n : nOf(stp.n,XX)), up:!!stp.up, dest:stp.dest, rest:stp.rest||null, look:stp.look!=null ? nOf(stp.look,XX) : null, pertype:!!stp.pertype, maxPow:stp.maxPow||null, mvMax:stp.mvMax!=null?stp.mvMax:null, rest:stp.rest||null, perOwner:!!stp.perOwner, ids:stp.zone==='milled' ? lastMilled.slice() : (stp.zone==='evids' || stp.zone==='evbf') ? ((ctx.ev && ctx.ev.ids)||[]).slice() : undefined, shuffle:!!stp.shuffle, reveal:!!stp.reveal, desc:stp.desc||'Elige', basic:!!stp.basic, cnt:stp.cnt==='x' ? XX : (stp.cnt||1), tap:!!stp.tap};
+            const pk = {owner:s, of:stp.of!=null?stp.of:null, only:stp.only||null, src:stp.src||ctx.src||null, any:!!stp.any, other:!!stp.other, src:ctx.src||null, zone:stp.zone, q:sub(stp.q), n:stp.n==='x' ? XX : (typeof stp.n==='number' ? stp.n : nOf(stp.n,XX)), up:!!stp.up, dest:stp.dest, rest:stp.rest||null, look:stp.look!=null ? nOf(stp.look,XX) : null, pertype:!!stp.pertype, maxPow:stp.maxPow||null, mvMax:stp.mvMax!=null?stp.mvMax:null, rest:stp.rest||null, perOwner:!!stp.perOwner, ids:stp.zone==='milled' ? lastMilled.slice() : (stp.zone==='evids' || stp.zone==='evbf') ? ((ctx.ev && ctx.ev.ids)||[]).slice() : undefined, shuffle:!!stp.shuffle, reveal:!!stp.reveal, desc:stp.desc||'Elige', basic:!!stp.basic, cnt:stp.cnt==='x' ? XX : (stp.cnt||1), tap:!!stp.tap};
             const cand = pickCands(st,p,pk);
             if(!cand.length && pk.zone!=='top'){ if(pk.shuffle) shuffle(st.P[p].lib, rng(st.seq+':pk:'+p)); D(`${nm(st,p)}: no hay cartas válidas (${pk.desc})`); continue; }
             const k = pl.steps.indexOf(stp0); const restSteps = pl.steps.slice(k+1);
@@ -1789,8 +2120,13 @@ const E = (() => {
         case 'dblpow': { const C = stp.self ? src : T; if(!C || C.zone!=='bf') break; const pw = Math.max(0,power(st,C)); C.tmp.p += pw; for(const k of stp.kw||[]) if(!C.tmp.kw.includes(k)) C.tmp.kw.push(k); inv(st); D(`${nameOf(C.id)} dobla su fuerza (+${pw})`); break; }
         case 'dblpt': { const L = st.bf.filter(id=>st.C[id].ctl===s && isT(face(st,st.C[id]),'creature')).map(id=>st.C[id]); const v = L.map(C=>[Math.max(0,power(st,C)), Math.max(0,tough(st,C))]); L.forEach((C,i)=>{ C.tmp.p += v[i][0]; C.tmp.t += v[i][1]; }); inv(st); D(`Dobla fuerza y resistencia de ${L.length} criatura(s)`); break; }
         case 'rmcnt': { if(!T || T.zone!=='bf') break; T.cnt = {}; inv(st); D(`Quita todos los contadores de ${nameOf(T.id)}`); break; }
-        case 'animate': { const L = stp.all ? st.bf.filter(id=>st.C[id].ctl===s && qual(st,st.C[id],stp.all)).map(id=>st.C[id]) : [stp.self ? src : T].filter(Boolean);
+        case 'animate': { const L = stp.all ? st.bf.filter(id=>st.C[id].ctl===s && qual(st,st.C[id],stp.all) && (!stp.only || !stp.only.length || stp.only.includes(id))).map(id=>st.C[id]) : [stp.self ? src : T].filter(Boolean);
           for(const C of L){ if(C.zone!=='bf') continue; const b = face0(st,C); const [main, sub0] = String(b.type||'').split(' — '); let nt = /creature/i.test(main) ? main : main.replace(/^(Legendary )?/, m=>m) + ' Creature'; if(stp.art && !/artifact/i.test(nt)) nt = 'Artifact ' + nt; const subT = stp.sub ? stp.sub : sub0; C.over = Object.assign({}, b, {type: nt + (subT ? ' — '+subT : ''), pow: stp.pow!=null ? String(stp.pow) : b.pow, tou: stp.tou!=null ? String(stp.tou) : b.tou, kw:(b.kw||[]).concat(stp.kw||[])}); C.overEOT = true; if(stp.kw) for(const k of stp.kw) if(!C.tmp.kw.includes(k)) C.tmp.kw.push(k); D(`${b.name} se convierte en criatura hasta el final del turno`); }
+          inv(st); break; }
+        case 'cx': { const fn = CXR[stp.id]; if(!fn) break; const R = (stp.tis||[]).map(i=>tg[i]||null); const Cs = R.map(q=>q && q.c ? st.C[q.c] : null).map(c=>c && (c.zone==='bf' || c.zone==='stack' || c.zone==='gy') ? c : null);
+          const L = stp.li==null ? null : (stp.li==='EV' ? (ctx.ev && ctx.ev.c ? {c:ctx.ev.c} : null) : tg[stp.li]); const LC = L && L.c ? st.C[L.c] : null;
+          const out = fn({st, s, src, R, C:Cs, L, LC, m:stp.m||[], ctx, X:XX, D, hurt, tis:stp.tis||[], setSrc:v=>{ src = v; }, lastEx:()=>lastExiled, lastMilled:()=>lastMilled});
+          if(Array.isArray(out) && out.length){ const r2 = runPlan(st,s,{steps:out,needs:pl.needs,manual:[]},tg,ctx); if(r2 && r2.done) done.push(...r2.done); }
           inv(st); break; }
         case 'airbend': { if(!T || T.zone!=='bf') break; const own = T.own; const nmT = nameOf(T.id); move(st,T.id,'ex'); if(st.C[T.id] && st.C[T.id].zone==='ex'){ st.C[T.id].airb = true; } D(`${nmT} se exilia por airbend: su dueño puede lanzarla por {2}`); break; }
         case 'flick': { if(!T || T.zone!=='bf') break; const own = T.own; const id0 = T.id; move(st,id0,'ex'); if(st.C[id0] && st.C[id0].zone==='ex') move(st,id0,'bf',{ctl:own}); D(`${nameOf(id0)} se exilia y vuelve al campo`); break; }
@@ -1875,7 +2211,7 @@ const E = (() => {
           if(['hand','bfyou','bfown'].includes(d.what)){ if(['gy','ex','bf'].includes(c.zone)){ log(st,d.s,`⚙ Devuelve ${face(st,c).name} ${d.what==='hand'?'a la mano de su dueño':'al campo'} (paso final)`); if(d.what==='hand') move(st,d.card,'hand'); else move(st,d.card,'bf',{ctl:d.what==='bfyou'?d.s:c.own}); } continue; }
           if(c.zone==='bf'){ log(st,d.s,`⚙ ${d.what==='exile'?'Exilia':'Sacrifica'} ${face(st,c).name} (paso final)`); move(st,d.card, d.what==='exile'?'ex':'gy'); } }
         st.delayed = (st.delayed||[]).filter(d=>d.turn>st.turn);
-        if(st.later && st.later.length){ const due = st.later; st.later = []; for(const L of due){ if(L.what==='returnown'){ for(const id of L.ids){ const c = st.C[id]; if(c && c.zone==='ex'){ move(st,id,'bf',{ctl:c.own}); log(st,L.s,`⚙ ${face(st,c).name} vuelve al campo`); } } } else if(L.what==='text'){ st.tq.push({s:L.s, src:L.src, name:L.name, text:L.text, li:-1}); } } }
+        if(st.later && st.later.length){ const due = st.later; st.later = []; for(const L of due){ if(L.what==='sac'){ for(const id of L.ids){ if(st.C[id] && st.C[id].zone==='bf'){ move(st,id,'gy'); log(st,L.s,`⚙ Sacrifica ${cn(st,id)}`); } } continue; } if(L.what==='returnown'){ for(const id of L.ids){ const c = st.C[id]; if(c && c.zone==='ex'){ move(st,id,'bf',{ctl:c.own}); log(st,L.s,`⚙ ${face(st,c).name} vuelve al campo`); } } } else if(L.what==='text'){ st.tq.push({s:L.s, src:L.src, name:L.name, text:L.text, li:-1}); } } }
         phaseTrig(st,'end');
         if(st.monarch===A) st.tq.push({s:A,src:null,name:'Monarca',text:'Roba una carta (eres el monarca).',auto:{draw:1}});
         break;
@@ -1889,6 +2225,7 @@ const E = (() => {
     st.prio = P.lost ? nextAlive(st,A) : A;
   }
   function finishCleanup(st){
+    st.xCombat = 0;
     for(const id of st.bf){ const c = st.C[id]; c.dmg = 0; c.dt = false; c.tmp = {p:0,t:0,kw:[]}; if(c.overEOT){ c.over = null; c.overEOT = false; } if(c.stealFrom!=null){ c.ctl = c.stealFrom; c.stealFrom = null; c.since = st.turn; } }
     inv(st); emptyPools(st);
     beginTurn(st, nextSeat(st));
@@ -1897,7 +2234,7 @@ const E = (() => {
     const keepR = {}; for(const q of st.order){ const P = st.P[q]; if(P.fireR){ keepR[q] = st.step==='ecombat' ? 0 : Math.min(P.fireR, P.pool.R); P.fireR = keepR[q]; } }
     emptyPools(st);
     for(const q in keepR) if(keepR[q]) st.P[q].pool.R = keepR[q];
-    if(st.step==='ecombat'){ for(const id of st.bf){ const c = st.C[id]; c.atk = null; c.blk = null; c.blocked = false; c.fsd = false; } st.combat = null; }
+    if(st.step==='ecombat'){ for(const id of st.bf){ const c = st.C[id]; c.atk = null; c.blk = null; c.blocked = false; c.fsd = false; } st.combat = null; if(st.xCombat>0){ st.xCombat--; log(st,st.active,'⚔ Fase de combate adicional'); return enterStep(st,'bcombat'); } }
     if(st.step==='cleanup') return finishCleanup(st);
     const i = STEPS.indexOf(st.step);
     enterStep(st, STEPS[i+1]);
@@ -1975,7 +2312,7 @@ const E = (() => {
     }
     if(toGy.length){
       const done = new Set();
-      for(const [id,why] of toGy){ if(done.has(id)) continue; done.add(id); log(st,st.C[id].ctl,`${cn(st,id)} va al cementerio (${why})`); move(st,id,'gy'); }
+      for(const [id,why] of toGy){ if(done.has(id)) continue; done.add(id); { const c0 = st.C[id]; if(c0 && c0.regenT===st.turn && why!=='resistencia 0'){ c0.regenT = null; c0.tap = true; c0.dmg = 0; c0.dt = false; c0.atk = null; c0.blk = null; log(st,c0.ctl,`${cn(st,id)} se regenera`); continue; } } log(st,st.C[id].ctl,`${cn(st,id)} va al cementerio (${why})`); move(st,id,'gy'); }
       ch = true;
     }
     const seen = {};
@@ -2023,6 +2360,8 @@ const E = (() => {
     for(const e of ev){
       const S = e.src, inf = hasKw(st,S,'infect'), wit = hasKw(st,S,'wither');
       if(st.fogEx && st.fogEx.turn===st.turn && !isT(face(st,S),st.fogEx.q)) continue;
+      if(st.fogOpp && st.fogOpp.turn===st.turn && S.ctl!==st.fogOpp.s) continue;
+      if(e.to.p!=null && st.P[e.to.p].noDmgT===st.turn) continue;
       if(e.to.c && protects(st,st.C[e.to.c],face(st,S))) continue;
       if(e.to.p!=null && S.tmp && S.tmp.sokrates){ const k = Math.floor(e.n/2); log(st,S.ctl,`⚙ Se previene el daño de ${face(st,S).name}: ${nm(st,S.ctl)} y ${nm(st,e.to.p)} roban ${k}`); if(k){ draw(st,S.ctl,k); draw(st,e.to.p,k); } continue; }
       if(e.to.p!=null && (st.P[e.to.p].protAll || (st.P[e.to.p].protFrom||[]).includes(S.ctl))) continue;
@@ -2184,6 +2523,8 @@ const E = (() => {
     const c = st.C[a.card]; if(!c) return 'Carta no encontrada';
     const P = st.P[s];
     if(c.zone==='ex' && c.own===s && c.airb && a.alt==null) a.alt = '{2}';
+    if(c.zone==='ex' && c.own===s && c.plot!=null && c.plot<st.turn && a.alt==null){ a.alt = ''; a.pay = 'free'; }
+    if(c.zone==='ex' && c.own===s && c.playT!=null && c.playT>=st.turn && a.alt==null) a.alt = st.defs[c.d].cost||'';
     const fromOk = (c.zone==='hand' && c.own===s) || (c.zone==='ex' && c.own===s && c.adv && a.side!==1) || (c.zone==='cz' && c.own===s) || (a.alt!=null && c.own===s && (c.zone==='gy'||c.zone==='ex'||(c.zone==='lib'&&P.lib[0]===c.id))) || (a.alt!=null && c.zone==='ex');
     if(!fromOk && !pf) return 'No puedes lanzar esa carta desde esa zona';
     const d = st.defs[c.d]; const side = a.side===1 && d.back ? 1 : 0;
@@ -2223,6 +2564,7 @@ const E = (() => {
     st.stack.push({sid:pid(st),k:'spell',card:c.id,s,x:X,tgt:a.tgt||null,side,flashback:fb,tg:tgs,modes,cast:{from, spent:(pay.res&&pay.res.spent)||{}, free:a.pay==='free', kicked:kick, gift}});
     st.passed = []; st.prio = s;
     log(st,s,`${P.name} lanza ${f.name}${from==='cz'?' desde la zona de mando':from!=='hand'?' desde '+ZN[from]:''}${X?` (X=${X})`:''}${kick?` con estímulo${kick>1?' ×'+kick:''}`:''}${gift!=null?` prometiendo un regalo a ${st.P[gift].name}`:''}${a.pay==='free'?' ✋ sin pagar coste':` pagando ${costStr(cost)}`}${a.tgt?` → ${cn(st,a.tgt)}`:''}`, a.pay==='free');
+    if(!P.spT || P.spT.turn!==st.turn) P.spT = {turn:st.turn, n:0}; P.spT.n++;
     castTrig(st,c,s,from);
     if(!isT(f,'creature')) for(const id of st.bf){ const q = st.C[id]; if(q.ctl===s && isT(face(st,q),'creature') && hasKw(st,q,'prowess')){ q.tmp.p++; q.tmp.t++; } }
     if(doCopy){ P.copyNext = null; const cid = 't'+(++st.nid); const cc = st.C[cid] = newCard(cid,c.d,s); cc.tok = true; cc.zone = 'stack'; st.stack.push({sid:pid(st),k:'spell',card:cid,s,x:X,tgt:a.tgt||null,side,tg:tgs,modes,copy:true,cast:{from:'copy',spent:{},free:true}}); log(st,s,`⚙ Copia ${f.name} (mismos objetivos)`); }
@@ -2234,7 +2576,7 @@ const E = (() => {
   H.land = (st,a) => {
     const s = a.s; const e = needPrio(st,s); if(e) return e;
     const c = st.C[a.card]; const P = st.P[s];
-    if(!c || c.own!==s || !(c.zone==='hand' || (a.from && (c.zone==='gy' || (c.zone==='lib' && P.lib[0]===c.id))))) return 'No puedes jugar esa tierra';
+    if(!c || c.own!==s || !(c.zone==='hand' || (c.zone==='ex' && c.playT!=null && c.playT>=st.turn) || (a.from && (c.zone==='gy' || (c.zone==='lib' && P.lib[0]===c.id))))) return 'No puedes jugar esa tierra';
     const d = st.defs[c.d]; const side = a.side===1 && d.back ? 1 : 0; const f = side ? Object.assign({},d,d.back) : d;
     if(!isT(f,'land')) return 'No es una tierra';
     if(!sorcerySpeed(st,s)) return 'Solo puedes jugar tierras en tu fase principal con la pila vacía';
@@ -2322,7 +2664,7 @@ const E = (() => {
       if(x.p!=null){ if(x.p===a.s || !st.P[x.p] || st.P[x.p].lost) return 'Jugador defensor inválido'; }
       else { const T = st.C[x.pw]; if(!T || T.zone!=='bf' || T.ctl===a.s || !(isT(face(st,T),'planeswalker')||isT(face(st,T),'battle'))) return 'Objetivo de ataque inválido'; }
     }
-    for(const id of st.bf){ const c = st.C[id]; if(c.ctl!==a.s || c.tap || sick(st,c) || !isT(face(st,c),'creature') || cantAttack(st,c) || hasKw(st,c,'defender')) continue; if(selfLine(face(st,c),'attacks each (?:combat|turn) if able\\.?$') && !list.some(y=>y.c===id)) return `${face(st,c).name} tiene que atacar si puede`; }
+    for(const id of st.bf){ const c = st.C[id]; if(c.ctl!==a.s || c.tap || sick(st,c) || !isT(face(st,c),'creature') || cantAttack(st,c) || hasKw(st,c,'defender')) continue; if((c.tmp.mustAtk || selfLine(face(st,c),'attacks each (?:combat|turn) if able\\.?$')) && !list.some(y=>y.c===id)) return `${face(st,c).name} tiene que atacar si puede`; }
     { let tax = 0; for(const x of list){ const def = x.p!=null ? x.p : (st.C[x.pw] && st.C[x.pw].ctl); for(const id of st.bf){ const o = st.C[id]; if(o.fd || o.ctl!==def) continue; for(const L of lines(face(st,o))){ const m = L.match(/^Creatures can't attack you(?: or planeswalkers you control)? unless their controller pays \{(\d+)\} for each (?:creature they control that's attacking you|of those creatures)\.?$/i); if(m) tax += +m[1]; } } }
       if(tax){ const pay = payFor(st,a.s,parseCost('{'+tax+'}'),0,'auto'); if(!pay) return `Tienes que pagar {${tax}} para atacar así`; applyPay(st,a.s,pay); log(st,a.s,`${nm(st,a.s)} paga {${tax}} para poder atacar`); } }
     st.pend.splice(i,1);
@@ -2331,7 +2673,7 @@ const E = (() => {
       if(!x) return `${face(st,c).name} está incitada y tiene que atacar`;
       if(x.p===c.goad.by && others.length) return `${face(st,c).name} está incitada: tiene que atacar a otro jugador`; }
     if(!list.length){ log(st,a.s,`${nm(st,a.s)} no ataca`); enterStep(st,'ecombat'); return; }
-    for(const x of list){ const c = st.C[x.c]; c.atk = x.p!=null ? {p:x.p} : {pw:x.pw}; if(!hasKw(st,c,'vigilance')) c.tap = true; }
+    for(const x of list){ const c = st.C[x.c]; c.atkT = st.turn; c.atk = x.p!=null ? {p:x.p} : {pw:x.pw}; if(!hasKw(st,c,'vigilance')) c.tap = true; }
     for(const x of list){ const c = st.C[x.c]; if(!hasKw(st,c,'myriad') || x.p==null) continue; for(const q of alive(st)){ if(q===a.s || q===x.p) continue; const tid = 't'+(++st.nid); const t = st.C[tid] = newCard(tid,c.d,a.s); t.tok = true; t.zone = 'lib'; move(st,tid,'bf',{ctl:a.s, tapped:true}); t.atk = {p:q}; t.myr = true; log(st,a.s,`⚙ Miríada: copia de ${face(st,c).name} atacando a ${nm(st,q)}`); } }
     inv(st);
     log(st,a.s,`${nm(st,a.s)} ataca: ${list.map(x=>`${cn(st,x.c)} → ${x.p!=null?nm(st,x.p):cn(st,x.pw)}`).join(', ')}`);
@@ -2366,6 +2708,7 @@ const E = (() => {
       if(def!==a.s) return 'Esa criatura no te ataca a ti';
       const an = face(st,A).name;
       if(unblockable(st,A)) return `${an} no puede ser bloqueada`;
+      if(A.tmp.noBig && power(st,B)>power(st,A)) return `${an} no puede ser bloqueada por criaturas con más fuerza`;
       if(isRB(st,A) && power(st,B)>power(st,A)) return `${an} es Portador del Anillo: no la bloquean criaturas con más fuerza`;
       if(hasKw(st,A,'flying') && !hasKw(st,B,'flying') && !hasKw(st,B,'reach')) return `${an} vuela: solo la bloquean criaturas con vuelo o alcance`;
       if(protects(st,A,face(st,B))) return `${an} tiene protección contra ${bn}`;
@@ -2377,6 +2720,7 @@ const E = (() => {
       if(hasKw(st,A,'intimidate') && !(isT(bf,'artifact') || (bf.colors||[]).some(x=>(af.colors||[]).includes(x)))) return `${an} tiene intimidar`;
       if(hasKw(st,A,'skulk') && power(st,B)>power(st,A)) return `${an} tiene merodear`;
       per[x.a] = (per[x.a]||0) + 1;
+      if(st.oneBlock && st.oneBlock.turn===st.turn && a.s!==st.oneBlock.by && list.length>1) return 'Este combate solo puedes bloquear con una criatura';
     }
     for(const aid in per){ const A = st.C[aid]; if((hasKw(st,A,'menace') || selfLine(face(st,A),"can't be blocked except by two or more")) && per[aid]<2) return `${face(st,A).name} tiene amenaza: necesita 2 o más bloqueadores`; }
     st.pend.splice(i,1);
@@ -2439,6 +2783,12 @@ const E = (() => {
       else if(p.dest==='flicker'){ for(const id of ids){ const c = st.C[id]; const own = c.own; move(st,id,'ex'); move(st,id,'bf',{ctl:own}); } log(st,p.s,`⚙ ${ids.length} permanente(s) parpadean`); }
       else if(p.dest==='quickling'){ if(ids.length) move(st,ids[0],'hand'); else if(p.src && st.C[p.src] && st.C[p.src].zone==='bf'){ move(st,p.src,'gy'); log(st,p.s,`${nm(st,p.s)} sacrifica ${cn(st,p.src)}`); } }
       else if(p.dest==='sylvan'){ const P0 = st.P[p.s]; for(const id of ids.slice().reverse()){ P0.hand.splice(P0.hand.indexOf(id),1); st.C[id].zone = 'lib'; P0.lib.unshift(id); } const pay = Math.max(0, 2 - ids.length); if(pay){ P0.life -= 4*pay; log(st,p.s,`${nm(st,p.s)} paga ${4*pay} vidas por quedarse ${pay} carta(s)`); } }
+      else if(p.dest==='linkex'){ const S0 = p.src; for(const id of ids){ move(st,id,'ex'); } if(S0){ st.links = st.links||{}; st.links[S0] = (st.links[S0]||[]).concat(ids); } log(st,p.s,`⚙ ${ids.length} permanente(s) exiliados hasta que se vaya la fuente`); }
+      else if(p.dest==='flickerlater'){ for(const id of ids) move(st,id,'ex'); (st.later = st.later||[]).push({what:'returnown', ids:ids.slice(), turn:st.turn}); }
+      else if(p.dest==='keepdes'){ const rest = st.bf.filter(id=>{ const c = st.C[id]; return c.ctl===p.s && isT(face(st,c),'creature') && !ids.includes(id) && !hasKw(st,c,'indestructible'); }); for(const id of rest) move(st,id,'gy'); log(st,p.s,`Se destruyen ${rest.length} criatura(s) de ${nm(st,p.s)}`); }
+      else if(p.dest==='exmem'){ const T0 = st.C[ids[0]]; const S0 = p.src && st.C[p.src]; if(T0){ const f0 = face(st,T0); if(S0) S0.mem = ['artifact','battle','creature','enchantment','instant','kindred','land','planeswalker','sorcery'].filter(t=>isT(f0,t)); move(st,T0.id,'ex'); } }
+      else if(p.dest==='connive'){ const T0 = st.C[ids[0]]; if(T0) move(st,T0.id,'gy'); const S0 = p.src && st.C[p.src]; if(T0 && S0 && S0.zone==='bf' && !isT(face(st,T0),'land')){ S0.cnt['+1/+1'] = (S0.cnt['+1/+1']||0)+cntMod(st,S0,'+1/+1',1); inv(st); } }
+      else if(p.dest==='keepsacof'){ const v = p.victim; const rest = st.bf.filter(id=>{ const c = st.C[id]; return c.ctl===v && isT(face(st,c),'creature') && !ids.includes(id); }); for(const id of rest) move(st,id,'gy'); log(st,v,`${nm(st,v)} sacrifica ${rest.length} criatura(s)`); }
       else if(p.dest==='keepsac'){ const rest = st.bf.filter(id=>{ const c = st.C[id]; return c.ctl===p.s && isT(face(st,c),'creature') && !ids.includes(id); }); for(const id of rest) move(st,id,'gy'); log(st,p.s,`${nm(st,p.s)} sacrifica ${rest.length} criatura(s)`); }
       else if(p.dest==='split'){ ids.forEach((id,k)=>{ if(k===0) move(st,id,'bf',{ctl:p.s, tapped:true}); else move(st,id,'hand'); }); if(p.shuffle) shuffle(P.lib, rng(a.id)); }
       else { for(const id of ids) move(st,id, p.dest==='bft'?'bf':p.dest, {ctl:p.s, tapped:p.dest==='bft'}); if(p.shuffle) shuffle(P.lib, rng(a.id)); }
@@ -2497,7 +2847,7 @@ const E = (() => {
       st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} no lanza ${p.ids.map(id=>cn(st,id)).join(', ')}`);
       if(p.bottom) for(const id of p.ids){ const c = st.C[id]; if(c && c.zone==='ex'){ const E0 = st.P[c.own].ex; E0.splice(E0.indexOf(id),1); c.zone = 'lib'; st.P[c.own].lib.push(id); } }
     } else if(p.k==='askcolor'){
-      if(!['W','U','B','R','G'].includes(a.v)) return 'Elige un color'; st.pend.splice(i,1); if(p.card){ const cc = st.C[p.card]; if(cc) cc.chosenColor = a.v; log(st,a.s,`${nm(st,a.s)} elige el color {${a.v}}`); return; } st.P[a.s].pool[a.v]++; log(st,a.s,`${nm(st,a.s)} añade {${a.v}}`);
+      if(!['W','U','B','R','G'].includes(a.v)) return 'Elige un color'; st.pend.splice(i,1); if(p.card){ const cc = st.C[p.card]; if(cc) cc.chosenColor = a.v; log(st,a.s,`${nm(st,a.s)} elige el color {${a.v}}`); return; } if(p.prot){ for(const id of st.bf){ const c = st.C[id]; if(c.ctl===a.s && isT(face(st,c),'creature')) c.tmp.kw.push('protection from '+({W:'white',U:'blue',B:'black',R:'red',G:'green'})[a.v]); } inv(st); log(st,a.s,`Tus criaturas ganan protección contra {${a.v}}`); return; } st.P[a.s].pool[a.v] += (p.n||1); log(st,a.s,`${nm(st,a.s)} añade {${a.v}}`);
     } else if(p.k==='scry'){
       if(p.order && ((a.bot||[]).length || (a.gy||[]).length)) return 'Solo puedes reordenarlas arriba';
       const P = st.P[a.s]; const top = a.top||[], bot = a.bot||[], gy = p.surveil ? (a.gy||[]) : [], n = top.length+bot.length+gy.length; const cur = P.lib.slice(0,n);
@@ -3715,6 +4065,8 @@ const Game = {
         A.push(`<button class="btn" data-a="altcast">Lanzar con otro coste…</button>`);
       }
       if(c.zone==='cz' && own){ const tax = 2*(st.P[me].casts[id]||0); A.push(`<button class="btn pri" data-a="cast" data-pay="auto">Lanzar comandante ${pips(d.cost)}${tax?` +{${tax}}`:''}</button><button class="btn" data-a="cast" data-pay="pool">Con mi reserva</button>`); }
+      if(c.zone==='ex' && own && c.playT!=null && c.playT>=st.turn) A.push(E.isT(d,'land') ? `<button class="btn pri" data-a="land">Jugar tierra exiliada</button>` : `<button class="btn pri" data-a="cast" data-pay="auto">Lanzar desde el exilio ${pips(d.cost)}</button>`);
+      if(c.zone==='ex' && own && c.plot!=null && c.plot<st.turn) A.push(`<button class="btn pri" data-a="cast" data-pay="free">Lanzar preparada (gratis)</button>`);
       if(c.zone==='ex' && own && c.airb) A.push(`<button class="btn pri" data-a="cast" data-pay="auto">Lanzar por {2} (airbend)</button>`);
       if(c.zone==='ex' && own && c.adv) A.push(`<button class="btn pri" data-a="cast" data-pay="auto">Lanzar ${h(d.name.split(' // ')[0])} desde la aventura ${pips(d.cost)}</button>`);
       if((c.zone==='gy'||c.zone==='ex'||(c.zone==='lib'&&st.P[c.own].lib[0]===id)) && own && !E.isT(d,'land')) A.push(`<button class="btn" data-a="altcast">Lanzar desde ${E.ZN[c.zone]}…</button>`);
@@ -4127,6 +4479,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+             <li><b>Efectos de cartas concretas:</b> más de 200 cartas con reglas propias ya se resuelven solas (exiliar «hasta que se vaya», regenerar, «si muere este turno, exíliala», volver al campo al morir, combate adicional, jugar cartas exiliadas este turno, preparar (plot), buscar en biblioteca y/o cementerio, condiciones de victoria, etc.).</li>
              <li><b>Vehículos y animar:</b> Tripular N (eliges criaturas con fuerza suficiente), «se convierte en criatura hasta el final del turno» para tierras, artefactos y vehículos. También bonificaciones de grupo con condición («con vuelo», «con fuerza 4 o más», «Árboles y Bosques»), «+1/+0 por cada…», doblar fuerza o contadores, contadores de habilidad (dañar dos veces, indestructible…), quitar todos los contadores y contrarrestar si es de un color.</li>
              <li><b>Avatar:</b> airbend (se exilia y su dueño la relanza por {2}), firebending al atacar (el maná {R} dura hasta el final del combate), waterbend como coste genérico («descarta salvo que hagas waterbend» pregunta), earthbend, recuento de Lecciones en el cementerio y retrospectiva de Iroh en tu turno.</li>
              <li><b>Cartas partidas y aventura:</b> puedes lanzar cualquiera de las dos mitades; la aventura se exilia y luego lanzas la criatura desde el exilio.</li>
