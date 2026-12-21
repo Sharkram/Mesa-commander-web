@@ -15,4 +15,4 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add cartas_mesa.json
-          git diff --cached --quiet || (git commit -m "Mitades de cartas partidas y aventura" && git push)
+          git diff --cached --quiet || (git commit -m "Mitades e imágenes de cartas" && git push)

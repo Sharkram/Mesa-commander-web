@@ -3304,6 +3304,8 @@ function iconFor(d){ const t = (d&&d.type||'').toLowerCase(); for(const k of ['c
 function cardImg(d,version){
   if(!d || !d.name || d.token || d.name==='Carta boca abajo' || App.prof.noImg) return '';
   const n = (d._front || d.name).split(' // ')[0];
+  const si = d.si || ((typeof CardDB!=='undefined' && CardDB.map && (CardDB.map.get(keyOf(n))||{}).si) || '');
+  if(si) return `https://cards.scryfall.io/${version}/${d._front?'back':'front'}/${si[0]}/${si[1]}/${si}.jpg`;
   return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(n)}&format=image&version=${version}${d._front?'&face=back':''}`;
 }
 function cardHTML(d,o={}){
@@ -3431,7 +3433,7 @@ const BUILTIN = (()=>{
 })();
 for(const d of BUILTIN) d.ok = true;
 /* Base de cartas completa (archivo cartas_mesa.json generado desde Scryfall), guardada en IndexedDB */
-const DBVER = 2;
+const DBVER = 3;
 const CardDB = { map:null, n:0, date:null, names:[],
   idb(){ return new Promise((res,rej)=>{ const r = indexedDB.open('mesa-cartas',1); r.onupgradeneeded = ()=>r.result.createObjectStore('kv'); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); },
   async get(){ const db = await this.idb(); return new Promise((res,rej)=>{ const q = db.transaction('kv').objectStore('kv').get('cartas'); q.onsuccess = ()=>res(q.result||null); q.onerror = ()=>rej(q.error); }); },
@@ -3456,6 +3458,7 @@ function normDef(o){
   const arr = v => Array.isArray(v) ? v.map(String) : [];
   const s = v => v==null ? '' : String(v);
   const d = {name:s(o.name).slice(0,120), cost:s(o.cost), cmc:+o.cmc||0, type:s(o.type), text:s(o.text).replace(/\\n/g,'\n'), pow:o.pow==null?'':s(o.pow), tou:o.tou==null?'':s(o.tou), loy:o.loy==null?'':s(o.loy), def:o.def==null?'':s(o.def), colors:arr(o.colors).filter(x=>'WUBRG'.includes(x)), ci:arr(o.ci).filter(x=>'WUBRG'.includes(x)), kw:arr(o.kw), legal:o.legal!==false, layout:s(o.layout||'normal'), ok:true};
+  if(typeof o.si==='string' && /^[0-9a-f-]{36}$/.test(o.si)) d.si = o.si;
   if(Array.isArray(o.faces) && o.faces.length===2) d.faces = o.faces.map(f=>({name:s(f.name), cost:s(f.cost), type:s(f.type), text:s(f.text), pow:s(f.pow), tou:s(f.tou)}));
   if(o.back && typeof o.back==='object' && o.back.name) d.back = {name:s(o.back.name), cost:s(o.back.cost), type:s(o.back.type), text:s(o.back.text).replace(/\\n/g,'\n'), pow:o.back.pow==null?'':s(o.back.pow), tou:o.back.tou==null?'':s(o.back.tou), loy:o.back.loy==null?'':s(o.back.loy)};
   return d;
