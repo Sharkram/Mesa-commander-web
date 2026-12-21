@@ -213,6 +213,7 @@ table.vt{width:100%;border-collapse:collapse;font-size:14px}table.vt td{padding:
 .zoomov .zx{position:absolute;top:12px;right:14px;color:#fff;font-size:26px;opacity:.8}
 .bigwrap,.cd.big{cursor:zoom-in}[data-cid]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.zoomov .bigwrap,.zoomov .cd.big{cursor:zoom-out}
 @keyframes zin{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.hvprev{position:fixed;z-index:9000;pointer-events:none;display:none;filter:drop-shadow(0 10px 24px rgba(0,0,0,.6))}.hvprev .bigwrap,.hvprev .cd.big{width:min(300px,42vh);--cw:min(300px,42vh);margin:0;cursor:default}
 </style></head><body>
 <div id="app"><div class="load">Cargando la mesa…</div></div>
 <script>
@@ -4958,6 +4959,22 @@ document.addEventListener('pointermove',e=>{ if(zT && Math.hypot(e.clientX-zX,e.
 ['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,()=>{ clearTimeout(zT); zT = null; },true));
 document.addEventListener('click',e=>{ if(zFired && !e.target.closest('.zoomov')){ zFired = false; e.stopPropagation(); e.preventDefault(); } },true);
 document.addEventListener('contextmenu',e=>{ const cd = e.target.closest('[data-cid]'); if(cd && zoomCard(cd.dataset.cid)){ e.preventDefault(); zFired = false; } },true);
+/* Ordenador: al pasar el ratón por encima de una carta se ve en grande al lado */
+function cardPreviewHTML(id){ try{ const Game = window.__mesa && window.__mesa.Game; if(!Game) return ''; const st = Game.st(); const c = st && st.C[id]; if(!c) return ''; const me = Game.me(); if((c.fd && c.ctl!==me) || (['hand','lib'].includes(c.zone) && c.own!==me)) return ''; const d = Game.face(id); return d ? cardHTML(d,{cls:'big'}) : ''; }catch(e){ return ''; } }
+if(matchMedia('(hover:hover) and (pointer:fine)').matches){
+  let hvT = null, hvId = null, hvEl = null;
+  const hvHide = () => { clearTimeout(hvT); hvT = null; hvId = null; if(hvEl) hvEl.style.display = 'none'; };
+  const hvPlace = (x,y) => { if(!hvEl || hvEl.style.display==='none') return; const r = hvEl.getBoundingClientRect(); const W = innerWidth, H = innerHeight; let L = x + 24; if(L + r.width > W - 8) L = x - r.width - 24; if(L < 8) L = 8; let T = y - r.height/2; T = Math.max(8, Math.min(T, H - r.height - 8)); hvEl.style.left = L+'px'; hvEl.style.top = T+'px'; };
+  document.addEventListener('mouseover',e=>{
+    const cd = e.target.closest && e.target.closest('[data-cid]'); if(!cd || cd.closest('.zoomov,.hvprev,.sheet')){ if(!cd) hvHide(); return; }
+    const id = cd.dataset.cid; if(id===hvId) return; hvHide(); hvId = id; const x = e.clientX, y = e.clientY;
+    hvT = setTimeout(()=>{ const html = cardPreviewHTML(id); if(!html || hvId!==id) return; if(!hvEl){ hvEl = document.createElement('div'); hvEl.className = 'hvprev'; document.body.appendChild(hvEl); } hvEl.innerHTML = html; hvEl.style.display = 'block'; hvPlace(hvLX||x, hvLY||y); },280);
+  },true);
+  let hvLX = 0, hvLY = 0;
+  document.addEventListener('mousemove',e=>{ hvLX = e.clientX; hvLY = e.clientY; hvPlace(hvLX,hvLY); },true);
+  ['mousedown','wheel','keydown'].forEach(t=>document.addEventListener(t,hvHide,true));
+  document.addEventListener('mouseleave',hvHide);
+}
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const z = document.querySelector('.zoomov'); if(z){ z.remove(); e.stopPropagation(); } } },true);
 </script>
 </body></html>
