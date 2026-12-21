@@ -177,10 +177,12 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .banner{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}
 .oppm{display:none}
 @media(min-width:761px){
- .opps{flex:1 1 0;min-height:0;align-items:stretch}
- .opps .board{min-height:0;overflow-y:auto}
- .opp .zone{--cw:var(--cw0,66px)}
- .mine{flex:1 1 0}
+ .tables{flex:1 1 0;min-height:0;display:grid;gap:6px;padding:6px;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,1fr)}
+ .tables.n3,.tables.n4{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .tables.n3 .meb{grid-column:1/-1}
+ .tables .board{min-height:0;overflow-y:auto}
+ .tables .board.meb{flex:none !important}
+ .opp .zone{--cw:66px}
 }
 @media(max-width:760px){
  :root{--cw:50px;--hw:72px}
@@ -3395,6 +3397,8 @@ const BACKS = [
 const App = { view:'home', prof: LS.get('prof',{name:'',mat:{p:'fieltro',img:null,tint:0},sleeve:{p:'onice',img:null},stops:null}), decks: LS.get('decks',[]), cards: LS.get('cards',{}), deck:null };
 function matCSS(m){ m = m||{}; if(m.img) return `url('${m.img}') center/cover`; return (MATS.find(x=>x.id===m.p)||MATS[0]).css; }
 function backCSS(b){ b = b||{}; if(b.img) return `url('${b.img}') center/cover`; return (BACKS.find(x=>x.id===b.p)||BACKS[0]).css; }
+/* Volver a dibujar la partida al pasar de móvil a ordenador */
+window.addEventListener('resize',()=>{ try{ if(App.view==='game' && typeof Game!=='undefined' && Game.st() && Game.wasDesk!==matchMedia('(min-width:761px)').matches) Game.render(); }catch(e){} });
 /* Aviso sonoro cuando te toca (pasar prioridad o decidir algo) */
 let _actx = null;
 function beep(){ try{ _actx = _actx || new (window.AudioContext||window.webkitAudioContext)(); const t = _actx.currentTime; for(const [f,d] of [[660,0],[880,.13]]){ const o = _actx.createOscillator(), g = _actx.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001,t+d); g.gain.exponentialRampToValueAtTime(0.25,t+d+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+d+0.18); o.connect(g).connect(_actx.destination); o.start(t+d); o.stop(t+d+0.2); } }catch(e){} }
@@ -4269,17 +4273,17 @@ const Game = {
     const keep = {}; document.querySelectorAll('[data-keep-scroll]').forEach(el=>keep[el.dataset.keepScroll] = [el.scrollLeft, el.scrollTop]);
     const opps = st.order.length ? (()=>{ const o = []; let s = me; for(let i=0;i<st.order.length-1;i++){ s = st.order[(st.order.indexOf(s)+1)%st.order.length]; o.push(s); } return o; })() : [];
     if(this.oppView==null || !opps.includes(this.oppView)) this.oppView = opps.find(s=>s===st.active) ?? opps[0] ?? null;
-    const P = st.P[me];
+    const P = st.P[me]; const desk = matchMedia('(min-width:761px)').matches; this.wasDesk = desk;
     root().innerHTML = `<div class="game">
       <div class="gbar"><button class="btn sm" data-g="menu" aria-label="Menú">≡</button>
         <span class="small" style="white-space:nowrap">T${st.turn} · <b>${h(st.active!=null?st.P[st.active].name:'—')}</b></span>
         <div class="steps" data-keep-scroll="steps">${E.STEPS.map(s=>`<span class="${st.step===s?'on':''}">${E.STEP_ES[s]}</span>`).join('')}</div>
         ${Net.local&&st.order.length>1?`<button class="btn sm" data-g="seat" aria-label="Cambiar de jugador">👤 ${h(st.P[me]?st.P[me].name:'')}</button>`:''}<button class="btn sm" data-g="log" aria-label="Registro">📜</button><button class="btn sm" data-g="stops" aria-label="Paradas">⏸️</button><button class="btn sm" data-g="sound" aria-label="Sonido cuando te toca" title="Sonido cuando te toca">${App.prof.sound===false?'🔕':'🔔'}</button></div>
-      <div class="opps" style="--n:${Math.max(1,opps.length)}">${opps.map(s=>this.board(s,true)).join('')}</div>
+      ${desk ? `<div class="tables n${opps.length+(P?1:0)}">${(()=>{ const B = opps.map(s=>this.board(s,true)); const mineB = P ? this.board(me,false).replace('<section class="board ','<section class="board meb ') : ''; if(opps.length===3) return B[0]+B[1]+mineB+B[2]; return B.join('')+mineB; })()}</div>` : `<div class="opps" style="--n:${Math.max(1,opps.length)}">${opps.map(s=>this.board(s,true)).join('')}</div>`}
       <div class="oppm">${opps.map(s=>{ const p = st.P[s]; return `<button class="ob ${s===st.active?'act':''} ${s===this.oppView?'on':''} ${st.prio===s?'prio':''}" data-opp="${s}">${p.lost?'☠ ':''}<b>${h(p.name)}</b> <span class="life" style="font-size:17px">${p.life}</span>${p.poison?` ☣${p.poison}`:''} ✋${p.hand.length}</button>`; }).join('')}</div>
       ${opps.length?`<div class="oppm oppview" style="display:${this.oppView!=null?'':'none'}">${this.oppView!=null?this.board(this.oppView,true):''}</div>`:''}
       <div class="center">${this.prompts()}${this.stackHTML()}</div>
-      <div class="mine">${P?this.board(me,false):'<p class="mute">Estás mirando la partida.</p>'}</div>
+      ${desk ? '' : `<div class="mine">${P?this.board(me,false):'<p class="mute">Estás mirando la partida.</p>'}</div>`}
       ${P?this.handbar():''}
     </div>`;
     document.querySelectorAll('[data-keep-scroll]').forEach(el=>{ const k = keep[el.dataset.keepScroll]; if(k){ el.scrollLeft = k[0]; el.scrollTop = k[1]; } else if(el.dataset.keepScroll==='steps'){ const on = el.querySelector('.on'); if(on) el.scrollLeft = on.offsetLeft - 40; } });
