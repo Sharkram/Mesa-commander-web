@@ -199,6 +199,11 @@ table.vt{width:100%;border-collapse:collapse;font-size:14px}table.vt td{padding:
 .steps span,.hand .cd,.zone .cd,.stat,.pip{flex:none}
 .cd.tap{margin:0 calc(var(--cw)*.22)}
 
+.zoomov{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out;animation:zin .15s ease-out}
+.zoomov .bigwrap{width:min(94vw,66vh)}.zoomov .bigwrap .bigpt{font-size:min(5vw,3.4vh)}.zoomov .cd.big{--cw:min(94vw,66vh);margin:0}
+.zoomov .zx{position:absolute;top:12px;right:14px;color:#fff;font-size:26px;opacity:.8}
+.bigwrap,.cd.big{cursor:zoom-in}.zoomov .bigwrap,.zoomov .cd.big{cursor:zoom-out}
+@keyframes zin{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
 </style></head><body>
 <div id="app"><div class="load">Cargando la mesa…</div></div>
 <script>
@@ -4897,4 +4902,14 @@ try{ window.__mesa = {Net,Game,E,App}; }catch(e){}
 })();
 
 }
-</script></body></html>
+</script><script>
+/* Ver una carta en grande: toca la carta grande de cualquier ficha */
+document.addEventListener('click',e=>{
+  const ov = e.target.closest('.zoomov'); if(ov){ ov.remove(); e.stopPropagation(); return; }
+  const c = e.target.closest('.bigwrap, .cd.big'); if(!c || c.closest('.zoomov')) return;
+  const el = c.closest('.bigwrap') || c; const z = document.createElement('div'); z.className = 'zoomov';
+  z.innerHTML = el.outerHTML + '<span class="zx">✕</span>'; document.body.appendChild(z); e.stopPropagation(); e.preventDefault();
+},true);
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const z = document.querySelector('.zoomov'); if(z){ z.remove(); e.stopPropagation(); } } },true);
+</script>
+</body></html>
