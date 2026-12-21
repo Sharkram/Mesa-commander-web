@@ -4024,6 +4024,9 @@ document.addEventListener('change',e=>{ if(App.view==='lobby' && e.target.id==='
 
 /* ===================== RED / SINCRONIZACIÓN ===================== */
 const CHUNK = 400;
+/* Versión del motor: si dos jugadores tienen versiones distintas, cada uno calcularía una partida diferente */
+const LOADT = Date.now();
+const ENGV = (()=>{ try{ const t = [...document.scripts].map(x=>x.textContent).find(x=>x.includes('const E = (() => {')); const i = t.indexOf('const E = (() => {'), j = t.indexOf('\n})();',i); let h = 2166136261; for(let k=i;k<j;k++){ h ^= t.charCodeAt(k); h = Math.imul(h,16777619); } return (h>>>0).toString(36); }catch(e){ return '?'; } })();
 const Net = {
   code:null, lobby:null, seat:null, decks:{}, looks:{}, logs:{}, prov:{}, myActs:[], written:0, myReady:false, st:null, applied:[], unsubs:[], room:null, peers:[], maxT:0, solo:false, err:null, writing:false, dirty:false,
   reset(){ Object.assign(this,{code:null,lobby:null,seat:null,decks:{},looks:{},logs:{},prov:{},myActs:[],written:0,myReady:false,st:null,applied:[],unsubs:[],room:null,peers:[],maxT:0,solo:false,local:false,err:null,writing:false,dirty:false}); },
@@ -4153,7 +4156,7 @@ const Net = {
   send(a,force){
     if(this.seat==null){ toast('No estás sentado en esta mesa','err'); return false; }
     if(!this.myReady && !force){ toast('Conectando… espera un momento','err'); return false; }
-    a.id = rid(12); a.s = this.seat; a.t = Math.max(Date.now(), this.maxT+1); this.maxT = a.t;
+    a.id = rid(12); a.s = this.seat; a.v = ENGV; a.t = Math.max(Date.now(), this.maxT+1); this.maxT = a.t;
     if(this.st && a.k!=='start' && a.k!=='chat' && a.as==null){ const v = E.victimOf(this.st,this.seat); if(v!=null && !Game.asSelf) a.as = v; }
     if(this.st && a.k!=='start'){ const r = E.tryApply(this.st,a); if(!r.ok){ toast(r.msg,'err'); return false; } }
     this.myActs.push(a);
@@ -4180,6 +4183,9 @@ const Net = {
     for(const a of this.myActs) all.set(a.id,a);
     for(const id in this.prov){ if(all.has(id)) delete this.prov[id]; else all.set(id,this.prov[id]); }
     const list = [...all.values()].sort((x,y)=>x.t-y.t || x.s-y.s || (x.id<y.id?-1:1));
+    { const last = {}; for(const a of list) if(a.v && a.k!=='chat') last[a.s] = a; const diff = Object.keys(last).filter(s=>+s!==this.seat && last[s].v!==ENGV && last[s].t>LOADT-60000);
+      const was = this.verDiff; this.verDiff = diff.length ? diff.map(s=>(this.lobby && this.lobby.seats && this.lobby.seats[s] && this.lobby.seats[s].name) || ('Jugador '+(+s+1))) : null;
+      if(this.verDiff && !was) toast(`${this.verDiff.join(', ')} tiene otra versión de la app: recargad todos la página (Ctrl+F5) para que la partida coincida`,'err'); }
     for(const a of list) if(a.t>this.maxT) this.maxT = a.t;
     const start = list.find(a=>a.k==='start');
     if(!start){ if(this.st){ this.st = null; this.applied = []; } return; }
@@ -4325,6 +4331,7 @@ const Game = {
     const st = this.st(), me = this.me(); const out = [];
     if(st.winner!=null) return `<div class="prompt"><b>${st.winner===-1?'Empate':'🏆 Gana '+h(st.P[st.winner].name)}</b><span class="grow"></span><button class="btn" data-go="home">Salir</button></div>`;
     if(this.mode) return `<div class="prompt"><b>${h(this.mode.prompt)}</b><span class="grow"></span><button class="btn sm" data-g="cancelmode">Cancelar</button></div>`;
+    if(Net.verDiff) out.push(`<div class="prompt" style="border-color:#e05050"><b>⚠️ ${h(Net.verDiff.join(', '))} tiene otra versión de la app.</b><span class="small">Cada uno puede estar viendo una partida distinta (por ejemplo, quién tiene la prioridad). Recargad todos la página (Ctrl+F5 o cerrar y abrir la app): la partida se recupera tal cual.</span><span class="grow"></span><button class="btn sm pri" onclick="location.reload()">Recargar</button></div>`);
     { const v = E.victimOf(st,Net.seat); if(v!=null) out.push(`<div class="prompt"><b>🧠 Controlas ${st.mc.scope==='turn'?'el turno':'el combate'} de ${h(st.P[v].name)}${this.asSelf?' (ahora actúas como tú)':''}</b><span class="grow"></span><button class="btn sm" data-g="mcself">${this.asSelf?'Actuar como '+h(st.P[v].name):'Actuar como yo'}</button></div>`); const c = E.ctrlBy(st,Net.seat); if(c!=null) out.push(`<div class="banner">🧠 ${h(st.P[c].name)} controla tu ${st.mc.scope==='turn'?'turno':'combate'}: toma tus decisiones</div>`); }
     for(const p of st.pend){
       if(p.s!==me){ out.push(`<div class="banner">Esperando a ${h(st.P[p.s].name)}: ${({mull:'decide su mano inicial',attack:'declara atacantes',block:'declara bloqueadores',discard:'descarta',legend:'regla de leyendas',cz:'decide si su comandante va a la zona de mando',tg:'elige objetivos',scry:'adivina o vigila',pick:'elige cartas',asktype:'elige un tipo de criatura',askcolor:'elige un color'})[p.k]||p.k}</div>`); continue; }
