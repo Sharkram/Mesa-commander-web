@@ -468,6 +468,7 @@ const E = (() => {
     for(const part0 of String(costTxt||'').split(/,\s*/)){ const part = part0.trim(); let m; if(!part || /^(\{[^}]+\})+$/.test(part)) continue;
       if(f && new RegExp('^(Sacrifice|Exile) '+selfRe(f)+'$','i').test(part)) continue;
       if(/^waterbend \{\d+\}$/i.test(part)) continue;
+      if((m = part.match(/^Pay ((?:\{E\})+)$/i))){ out.push({k:'energy', n:(m[1].match(/\{E\}/gi)||[]).length}); continue; }
       if((m = part.match(/^Crew (\d+)$/i))){ out.push({k:'crew', n:+m[1], q:`criaturas con fuerza total ${m[1]}`}); continue; }
       if((m = part.match(/^Sacrifice (a|an|another|two|three) (.+?)(?: and (a|an) (.+))?$/i))){ out.push({k:'sac', q:m[2].toLowerCase().replace(/s$/,''), n:NW(m[1]), other:/another/i.test(m[1])}); if(m[4]) out.push({k:'sac', q:m[4].toLowerCase(), n:1}); continue; }
       if((m = part.match(/^Discard (a|an|two|three) ?(.*?)cards?$/i))){ out.push({k:'discard', q:(m[2]||'').trim().toLowerCase(), n:NW(m[1])}); continue; }
@@ -1000,6 +1001,7 @@ const E = (() => {
       if(opts.trig && /^(?:When|Whenever|At)\b[^,]*?\b[A-Z][a-z]+, (?:[A-Z][a-z]+, )*(?:or|and\/or|and) [A-Z][a-z]+ (?:spell|card|creature|permanent)s?\b[^,]*,\s*/.test(line)) line = line.replace(/^(?:When|Whenever|At)\b[^,]*?\b[A-Z][a-z]+, (?:[A-Z][a-z]+, )*(?:or|and\/or|and) [A-Z][a-z]+ (?:spell|card|creature|permanent)s?\b[^,]*,\s*/,'');
       else if(opts.trig) line = /^(?:When|Whenever|At)\b.*?equal to the chosen number,\s*/i.test(line) ? line.replace(/^(?:When|Whenever|At)\b.*?equal to the chosen number,\s*/i,'') : line.replace(/^(?:When|Whenever|At)\b[^,]*,\s*/i,'');
       if(IGNORE.test(line)) continue;
+      { const dr = line.match(/^(\d+)(?:\s*[—–-]\s*(\d+))?\s*\|\s*(.+)$/); const dv = [...P.steps].reverse().find(x=>x.op==='dice'); if(dr && dv){ const ss = dr[3].replace(/\.$/,'').split(/\.\s+(?=[A-Z])|,? then (?=[a-z])/); const acc = []; let okR = true; for(const s1 of ss){ const b0 = matchSentence(equalTo(s1)); if(!b0){ okR = false; break; } acc.push(...b0); } if(okR){ dv.rows.push({lo:+dr[1], hi:dr[2]?+dr[2]:+dr[1], steps:acc}); continue; } } }
       let cm;
       if(opts.trig && (cm = line.match(/^choose (one|two|three|one or more|any number|one that hasn't been chosen this turn)(?: —| -)?$/i))){ const k = cm[1].toLowerCase(); P.steps.push({op:'trigmodes', generic:true, n:k==='two'?2:k==='three'?3:/more|any/.test(k)?9:1, up:/more|any/.test(k)}); continue; }
       if((cm = line.match(/^choose (one|two|three|four|five|any number|one or more)\b(?! target)(.*)$/i))){
@@ -1042,7 +1044,7 @@ const E = (() => {
         if((lm = L.match(/^choose a color\. (.+?) you control gain protection from the chosen color until end of turn$/i))){ P.steps.push({op:'pickcolor'}, {op:'protall', q:lm[1].toLowerCase().replace(/s$/,'').replace(/creatures?$/,'creature')}); continue; }
         if(/^for each player, choose up to one target creature card in that player's graveyard\. put those cards onto the battlefield under your control$/i.test(L)){ P.steps.push({op:'pick', zone:'allgy', who:'you', q:'creature', n:8, up:true, perOwner:true, dest:'bf', desc:'Elige hasta una criatura de cada cementerio'}); continue; }
         if((lm = L.match(/^each player chooses any number of creatures they control with total power (\d+) or less, then sacrifices all other creatures they control$/i))){ P.steps.push({op:'pick', zone:'bf', who:'all', q:'creature', n:99, up:true, maxPow:+lm[1], dest:'keepsac', desc:`Elige qué criaturas conservas (fuerza total ${lm[1]} o menos); el resto se sacrifica`}); continue; }
-        { let hitE = null, mmE = null; const L2 = L.replace(/\.$/,''); for(const e of CXL){ const mm = L2.match(e.re); if(mm && !(e.last && lastTi==null)){ hitE = e; mmE = mm; break; } } if(hitE){ const nd = typeof hitE.needs==='function' ? hitE.needs(mmE) : hitE.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); P.steps.push({op:'cx', id:hitE.id, tis, m:[...mmE], li: hitE.last ? lastTi : null}); continue; } }
+        { let hitE = null, mmE = null; const L2 = L.replace(/\.$/,''); for(const e of CXL){ if(e.coin || e.dice) continue; const mm = L2.match(e.re); if(mm && !(e.last && lastTi==null)){ hitE = e; mmE = mm; break; } } if(hitE){ const nd = typeof hitE.needs==='function' ? hitE.needs(mmE) : hitE.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); P.steps.push({op:'cx', id:hitE.id, tis, m:[...mmE], li: hitE.last ? lastTi : null}); continue; } }
         if(/^all permanents you control phase out, and until your next turn, your life total can't change$/i.test(L)){ P.steps.push({op:'phaseout', all:true}, {op:'lifelock'}); continue; }
         if(/^exile target card that's an instant or sorcery from your graveyard\. for each card exiled this way, copy it, and you may cast the copy without paying its mana cost$/i.test(L)){ const ti = T({k:'gy', q:'instant or sorcery'}); P.steps.push({op:'exile', ti}, {op:'copycastfree', ti, same:true}); continue; }
         if(/^until end of turn, target creature gains "if this creature would deal combat damage to a player, prevent that damage\. this creature's controller and that player each draw half that many cards, rounded down\.?"\.?$/i.test(L)){ const ti = T({k:'perm', q:'creature', ctl:null}); P.steps.push({op:'sokrates', ti}); continue; }
@@ -1079,7 +1081,7 @@ const E = (() => {
     return P;
 
     function proc(s){
-      { const v = [s, s.replace(/^then /i,'')]; const sh = esc(nmShort); for(const x of v.slice()) v.push(x.replace(new RegExp(sh,'g'),'~')); for(const e of CXL){ let mm = null; for(const x of v){ mm = x.match(e.re); if(mm) break; } if(!mm) continue; const li = e.last ? (lastTi!=null ? lastTi : (P.needs.length ? P.needs.length-1 : null)) : null; const nd = typeof e.needs==='function' ? e.needs(mm) : e.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); return [{op:'cx', id:e.id, tis, m:[...mm], li}]; } }
+      { const v = [s, s.replace(/^then /i,'')]; const sh = esc(nmShort); for(const x of v.slice()) v.push(x.replace(new RegExp(sh,'g'),'~')); for(const e of CXL){ let mm = null; for(const x of v){ mm = x.match(e.re); if(mm) break; } if(!mm) continue; const li = e.last ? (lastTi!=null ? lastTi : (P.needs.length ? P.needs.length-1 : null)) : null; if(e.coin) return [{op:'coin', win:[], lose:[]}]; if(e.dice){ const w = mm[1].toLowerCase(); const sides = +(w.match(/\d+/)||[0])[0] || ({'four-sided die':4,'six-sided die':6,'eight-sided die':8,'ten-sided die':10,'twelve-sided die':12,'twenty-sided die':20})[w] || 6; return [{op:'dice', sides, rows:[], hi:[]}]; } const nd = typeof e.needs==='function' ? e.needs(mm) : e.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); return [{op:'cx', id:e.id, tis, m:[...mm], li}]; } }
       s = s.replace(/^then /i,'');
       s = equalTo(s);
       { const um = s.match(/^(?:you may )?(.+?) unless (?:that player|its controller|they) pays? \{(\d+)\}$/i); if(um && !/^counter /i.test(um[1])){ const body = matchSentence(/^(draw|gain|create|put|mill|scry)/i.test(um[1]) ? 'you '+um[1] : um[1]); if(!body) return null; return [{op:'payorelse', n:+um[2], rest:body}]; } }
@@ -1124,6 +1126,12 @@ const E = (() => {
         if(/^if this is the second time this ability has resolved this turn, the ring tempts you$/i.test(s)) return [{op:'tempt', second:true}];
         if(/^if it was a legendary spell, the ring tempts you$/i.test(s)) return [{op:'tempt', legend:true}];
         if((wm = s.match(/^if you chose a creature other than [^,]+ as your ring-bearer, (.+)$/i))){ const b0 = matchSentence(equalTo(wm[1])); if(b0) return b0; }
+        { const pv = P.steps[P.steps.length-1]; let wm2;
+          if(pv && pv.op==='coin' && (wm2 = s.match(/^if you (win|lose) the flip, (.+)$/i))){ const b0 = matchSentence(equalTo(wm2[2])); if(!b0) return null; (/win/i.test(wm2[1]) ? pv.win : pv.lose).push(...b0); return []; }
+          if(pv && pv.op==='dice' && (wm2 = s.match(/^if you roll(?:ed)? (?:a )?(\d+)(?: or (higher|greater|less|lower))?, (.+)$/i))){ const b0 = matchSentence(equalTo(wm2[3])); if(!b0) return null; const v = +wm2[1]; pv.rows.push({lo: /less|lower/i.test(wm2[2]||'') ? 1 : v, hi: /higher|greater/i.test(wm2[2]||'') ? 99 : v, steps:b0}); return []; }
+          if(pv && pv.op==='maypay' && !pv.rest.length && (wm2 = s.match(/^if you do, (.+)$/i))){ const b0 = matchSentence(equalTo(wm2[1])); if(!b0) return null; pv.rest.push(...b0); return []; }
+          if((wm2 = s.match(/^you may pay ((?:\{[^}]+\})+)$/i))) return [{op:'maypay', cost:wm2[1], rest:[]}];
+        }
         if((wm = s.match(/^if you do, (.+)$/i))){ const prev = P.steps[P.steps.length-1]; const b0 = matchSentence(equalTo(wm[1])); if(!b0) return null; if(prev && prev.op==='pick'){ prev.up = true; b0.forEach(x=>x.needPicked = true); } return b0; }
         if(/^if you win, creatures that player controls don't untap during the player's next untap step$/i.test(s)) return [{op:'clashfreeze'}];
         if(/^sacrifice it unless you return another creature you control to its owner's hand$/i.test(s)) return [{op:'pick', zone:'bf', who:'you', q:'creature', n:1, up:true, other:true, dest:'quickling', desc:'Devuelve otra criatura a la mano o sacrificas esta'}];
@@ -1915,6 +1923,13 @@ const E = (() => {
   cx('preptgt', /^target creature(?: that attacked this turn)? becomes (prepared|unprepared)$/i, [{k:'perm', q:'creature'}], (z)=>{ setPrep(z.st,z.C[0],/^prepared$/i.test(z.m[1])); });
   cx('prepall', /^each creature you control becomes prepared$/i, [], (z)=>{ for(const id of crs(z.st,z.s)) z.st.C[id].prep = true; inv(z.st); z.D('Tus criaturas quedan preparadas'); });
   cx('unprep', /^it becomes unprepared$/i, [], (z)=>{ const C = z.LC || (z.src && z.src.att && z.st.C[z.src.att]); setPrep(z.st,C,false); });
+  cx('energyget', /^(?:you )?get ((?:\{e\})+)\s*\.?$/i, [], (z)=>{ const n = (z.m[1].match(/\{e\}/gi)||[]).length; z.st.P[z.s].energy = (z.st.P[z.s].energy||0)+n; z.D(`Obtiene ${n} de energía (total ${z.st.P[z.s].energy})`); });
+  cx('energymany', /^you get that many \{e\}\s*\.?$/i, [], (z)=>{ const n = (z.ctx.ev && z.ctx.ev.n) || z.X || 0; z.st.P[z.s].energy = (z.st.P[z.s].energy||0)+n; z.D(`Obtiene ${n} de energía`); });
+  cx('regself', /^regenerate (this creature|~|this artifact|this permanent|enchanted creature|equipped creature)$/i, [], (z)=>{ const C = /enchanted|equipped/i.test(z.m[1]) ? (z.src && z.src.att && z.st.C[z.src.att]) : z.src; regen(z.st,C); if(C) z.D(`${face(z.st,C).name} se regenerará`); });
+  cx('regtgt', /^regenerate target (.+)$/i, (m)=>[{k:'perm', q:m[1].toLowerCase().replace(/,? or /g,' or ').replace(/, /g,' or ')}], (z)=>{ regen(z.st,z.C[0]); if(z.C[0]) z.D(`${face(z.st,z.C[0]).name} se regenerará`); });
+  cx('coinflip', /^(?:you may )?flip a coin$/i, [], ()=>{}, {coin:true});
+  cx('dice', /^roll an? (d\d+|four-sided die|six-sided die|eight-sided die|ten-sided die|twelve-sided die|twenty-sided die)$/i, [], ()=>{}, {dice:true});
+  cx('d4tres', /^roll a d4 and create a number of treasure tokens equal to the result$/i, [], (z)=>{ const n = 1 + Math.floor(rng(z.st.seq+':d4:'+z.st.nid)()*4); makeTokens(z.st,z.s,TOKDEF.treasure,n,false); z.D(`🎲 Saca ${n}: crea ${n} Tesoro(s)`); });
 
   function runPlan(st,s,pl,tg,ctx){
     const done = []; tg = Array.isArray(tg) ? tg : []; let tuck7 = false, XX2 = null, clashWon = null;
@@ -2183,6 +2198,8 @@ const E = (() => {
         case 'dmgeach': { const A0 = tg[stp.from]; const C0 = A0 && st.C[A0.c]; if(!C0 || C0.zone!=='bf') break; const pw = Math.max(0,power(st,C0)); for(const id of st.bf.slice()){ const x = st.C[id]; if(id!==C0.id && isT(face(st,x),'creature')){ x.dmg += pw; } } D(`${nameOf(C0.id)} hace ${pw} de daño a cada otra criatura`); break; }
         case 'attachself': { if(!src || src.zone!=='bf' || !T || T.zone!=='bf') break; src.att = T.id; inv(st); D(`${nameOf(src.id)} se anexa a ${nameOf(T.id)}`); break; }
         case 'retarget': { const o = r && st.stack.find(x=>x.sid===r.sid); if(!o) break; const pl2 = planOf(o.text || face(st,st.C[o.card]).text || '', {name:o.name||'', modes:o.modes||undefined}); if(pl2.needs.length) st.pend.push({id:pid(st), k:'tg', s, sid:o.sid, needs:pl2.needs, name:o.name||nameOf(o.card), text:o.text||''}); D('Cambia el objetivo'); break; }
+        case 'coin': { const win = rng(st.seq+':coin:'+st.nid+':'+(st.log||[]).length)() < 0.5; D(`🪙 Lanza una moneda: ${win?'gana':'pierde'}`); const sub = win ? stp.win : stp.lose; if(sub && sub.length){ const r2 = runPlan(st,s,{steps:sub,needs:pl.needs,manual:[]},tg,ctx); if(r2 && r2.done) done.push(...r2.done); } break; }
+        case 'dice': { const v = 1 + Math.floor(rng(st.seq+':dice:'+st.nid+':'+(st.log||[]).length)()*stp.sides); D(`🎲 Tira un d${stp.sides}: sale ${v}`); st.lastRoll = v; for(const row of stp.rows||[]){ if(v>=row.lo && v<=row.hi){ const r2 = runPlan(st,s,{steps:row.steps,needs:pl.needs,manual:[]},tg,ctx); if(r2 && r2.done) done.push(...r2.done); } } break; }
         case 'maypay': { st.pend.push({id:pid(st), k:'maypay', s, inv:!!stp.inv, cost:stp.cost, rest:stp.rest, needs:pl.needs, tg, ctx:{src:ctx.src||null, x:X, ev:ctx.ev||null}, desc:stp.desc||`¿Pagar ${stp.cost}?`}); break; }
         case 'returnlater': { const ids = (stp.ti!=null && T) ? [T.id] : (ctx.picked && ctx.picked.length ? ctx.picked : lastExiled); if(!ids.length) break; (st.later = st.later||[]).push({s, ids:ids.slice(), what:'returnown'}); D('Volverán al campo al comienzo del próximo paso final'); break; }
         case 'later': { (st.later = st.later||[]).push({s, text:stp.text, src:ctx.src||null, name:src?nameOf(src.id):'Efecto retrasado', what:'text'}); D('Efecto retrasado hasta el próximo paso final'); break; }
@@ -2685,7 +2702,8 @@ const E = (() => {
     if((needT||needQ) && isT(f,'creature') && c.zone==='bf' && sick(st,c)) return 'Mareo de invocación: no puede usar {T} este turno';
     if(ab.kind==='level'){ if(!sorcerySpeed(st,s)) return 'Subir de nivel solo a velocidad de conjuro'; if((c.level||1)!==ab.lv-1) return 'No puedes subir a ese nivel ahora'; }
     const reqs = costReqs(ab.cost,f); const cids = Array.isArray(a.costIds) ? a.costIds.slice() : []; const used = []; let sacPow = 0, sacTou = 0;
-    for(const rq of reqs){ if(rq.k==='crew'){ const cand = costCands(st,s,c,rq); const pick = cids.splice(0).filter(id=>cand.includes(id) && !used.includes(id)); const tot = pick.reduce((a,id)=>a+Math.max(0,power(st,st.C[id])),0); if(tot < rq.n) return `Tripular ${rq.n}: elige criaturas con fuerza total ${rq.n} o más`; used.push(...pick); rq.ids = pick; continue; }
+    for(const rq of reqs){ if(rq.k==='energy'){ if((st.P[s].energy||0) < rq.n) return `Necesitas ${rq.n} de energía`; continue; }
+      if(rq.k==='crew'){ const cand = costCands(st,s,c,rq); const pick = cids.splice(0).filter(id=>cand.includes(id) && !used.includes(id)); const tot = pick.reduce((a,id)=>a+Math.max(0,power(st,st.C[id])),0); if(tot < rq.n) return `Tripular ${rq.n}: elige criaturas con fuerza total ${rq.n} o más`; used.push(...pick); rq.ids = pick; continue; }
       if(rq.k==='life'){ if(st.P[s].life < rq.n) return 'No tienes vidas suficientes'; continue; } if(rq.k==='rmself'){ if((c.cnt[rq.kind]||0) < rq.n) return `Necesita ${rq.n} contador(es) ${rq.kind}`; continue; }
       const cand = costCands(st,s,c,rq); for(let k=0;k<rq.n;k++){ const id = cids.shift(); if(!id || !cand.includes(id) || used.includes(id)) return 'Elige qué pagar del coste adicional'; used.push(id); } }
     const sorc = ab.kind==='equip' || ab.kind==='loy' || /Activate only as a sorcery/i.test(ab.eff);
@@ -2712,7 +2730,7 @@ const E = (() => {
     if(!pay) return `Maná insuficiente para pagar ${costStr(cost)}`;
     applyPay(st,s,pay);
     if(needT) c.tap = true; if(needQ) c.tap = false;
-    { let ui = 0; const sacIds = []; for(const rq of reqs){ if(rq.k==='crew'){ for(const id of rq.ids||[]){ st.C[id].tap = true; } ui += (rq.ids||[]).length; log(st,s,`${nm(st,s)} tripula ${f.name} con ${(rq.ids||[]).map(id=>cn(st,id)).join(', ')}`); continue; } if(rq.k==='life'){ st.P[s].life -= rq.n; continue; } if(rq.k==='rmself'){ c.cnt[rq.kind] -= rq.n; continue; }
+    { let ui = 0; const sacIds = []; for(const rq of reqs){ if(rq.k==='energy'){ st.P[s].energy -= rq.n; log(st,s,`${nm(st,s)} paga ${rq.n} de energía`); continue; } if(rq.k==='crew'){ for(const id of rq.ids||[]){ st.C[id].tap = true; } ui += (rq.ids||[]).length; log(st,s,`${nm(st,s)} tripula ${f.name} con ${(rq.ids||[]).map(id=>cn(st,id)).join(', ')}`); continue; } if(rq.k==='life'){ st.P[s].life -= rq.n; continue; } if(rq.k==='rmself'){ c.cnt[rq.kind] -= rq.n; continue; }
         for(let k=0;k<rq.n;k++){ const id = used[ui++]; const x = st.C[id]; if(rq.k==='sac'){ if(isT(face(st,x),'creature')){ sacPow += Math.max(0,power(st,x)); sacTou += Math.max(0,tough(st,x)); } sacIds.push(id); move(st,id,'gy'); } else if(rq.k==='discard') move(st,id,'gy'); else if(rq.k==='tapc') x.tap = true; else if(rq.k==='bounce') move(st,id,'hand'); else if(rq.k==='exgy') move(st,id,'ex'); else if(rq.k==='rmany'){ const kk = Object.keys(x.cnt).find(k2=>x.cnt[k2]>0); if(kk) x.cnt[kk]--; } } }
       if(used.length) log(st,s,`${nm(st,s)} paga el coste: ${used.map(id=>cn(st,id)).join(', ')}`); a._sac = {sacPow, sacTou}; }
     if(ab.kind==='level'){ c.level = ab.lv; c._lf = null; inv(st); log(st,s,`${f.name} sube al nivel ${ab.lv}`); return; }
@@ -2892,6 +2910,7 @@ const E = (() => {
       else { st.pend.splice(i,1); if(o){ st.stack.splice(st.stack.indexOf(o),1); if(o.card) move(st,o.card,'gy'); } log(st,a.s,`${nm(st,a.s)} no paga: se contrarresta ${p.name}`); }
     } else if(p.k==='maypay'){
       st.pend.splice(i,1);
+      const eN = (String(p.cost).match(/\{E\}/gi)||[]).length; if(eN && a.v==='yes'){ if((st.P[a.s].energy||0) < eN){ st.pend.splice(i,0,p); return `No tienes ${eN} de energía`; } st.P[a.s].energy -= eN; p.cost = String(p.cost).replace(/\{E\}/gi,''); if(!p.cost){ log(st,a.s,`${nm(st,a.s)} paga ${eN} de energía`); if(!p.inv){ const r3 = runPlan(st,a.s,{steps:p.rest||[],needs:p.needs||[],manual:[]},p.tg,p.ctx||{}); } return; } }
       if(p.inv){ if(a.v==='yes'){ const pay = payFor(st,a.s,parseCost(p.cost),0,'auto'); if(!pay){ st.pend.splice(i,0,p); return `No puedes pagar ${p.cost}`; } applyPay(st,a.s,pay); log(st,a.s,`${nm(st,a.s)} paga ${p.cost}`); return; } log(st,a.s,`${nm(st,a.s)} no paga`); const r3 = runPlan(st,a.s,{steps:p.rest||[],needs:p.needs||[],manual:[]},p.tg,p.ctx||{}); if(st.lastRes && st.lastRes.done) st.lastRes.done = st.lastRes.done.concat(r3.done); return; }
       if(a.v!=='yes'){ log(st,a.s,`${nm(st,a.s)} no paga`); return; }
       const pay = payFor(st,a.s,parseCost(p.cost),0,'auto'); if(!pay){ st.pend.splice(i,0,p); return `No puedes pagar ${p.cost}`; } applyPay(st,a.s,pay); log(st,a.s,`${nm(st,a.s)} paga ${p.cost}`);
@@ -4068,7 +4087,7 @@ const Game = {
       <div class="ph"><button class="stat" data-player="${s}" style="font-size:14px">${p.lost?'☠ ':''}<span class="nm">${h(p.name)}</span></button>
         <button class="life" data-player="${s}" style="background:none;border:0">${p.life}</button>
         ${p.poison?`<span class="stat">☣ ${p.poison}</span>`:''}${cdmg.join('')}${pc}
-        ${st.monarch===s?'<span class="stat">👑</span>':''}${p.ring?`<span class="stat" title="Nivel del Anillo">💍 ${p.ring}</span>`:''}
+        ${st.monarch===s?'<span class="stat">👑</span>':''}${p.ring?`<span class="stat" title="Nivel del Anillo">💍 ${p.ring}</span>`:''}${p.energy?`<span class="stat" title="Energía">⚡ ${p.energy}</span>`:''}
         <span class="grow"></span>
         ${s!==me?`<span class="back" style="--cw:26px;border-width:2px;background:${backCSS(lk.sleeve)}" title="Cartas en la mano"><b style="font-size:11px">✋${p.hand.length}</b></span>`:''}
         <button class="back" data-zone="lib" data-seat="${s}" aria-label="Biblioteca de ${h(p.name)}" style="--cw:26px;border-width:2px;background:${backCSS(lk.sleeve)}"><b style="font-size:11px">${p.lib.length}</b></button>
@@ -4573,6 +4592,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+             <li><b>Energía, monedas y dados:</b> la energía (⚡ junto a tu vida) se gana y se paga sola en costes «Paga {E}{E}:» y en «puedes pagar {E}…»; «lanza una moneda» resuelve lo de ganar/perder; «tira un d20/d6…» resuelve la fila de la tabla que salga. También «puedes pagar {X}. Si lo haces…» como pregunta y regenerar.</li>
              <li><b>Preparar:</b> las criaturas con hechizo preparado (Harmonized Trio, Grave Researcher, Scheming Silvertongue, Joined Researchers…) quedan preparadas al cumplir su condición o al entrar «preparadas» (insignia 📖). Desde la criatura pulsas «Lanzar copia de…» y deja de estar preparada; la mitad de hechizo no se puede lanzar desde la mano.</li>
              <li><b>Daño modificado:</b> prevenir (Blessed Sanctuary, Tajic, Guardian Seraph, Swans of Bryn Argoll que hace robar al que le hace daño, Temple Altisaur, Old Fat Spider), «el daño no se puede prevenir», triplicar/doblar/+2 (Fiery Emancipation, Gratuitous Violence, Torbran, Stagger de Lightning), redirigir a la criatura encantada (Pariah), Selfless Squire que gana los contadores del daño prevenido y el exceso de arrollar de Ram Through.</li>
              <li><b>Copiar:</b> copiar una habilidad activada o disparada de la pila (Lithoform Engine), contrarrestar habilidades (Brokers Confluence), copiar hechizos de permanente (la copia es una ficha), Tormenta, Mizzix's Mastery, The Clone Saga y The Mirari Conjecture.</li>
