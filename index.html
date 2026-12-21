@@ -3438,7 +3438,7 @@ const BUILTIN = (()=>{
 })();
 for(const d of BUILTIN) d.ok = true;
 /* Base de cartas completa (archivo cartas_mesa.json generado desde Scryfall), guardada en IndexedDB */
-const DBVER = 3;
+const DBVER = 4;
 const CardDB = { map:null, n:0, date:null, names:[],
   idb(){ return new Promise((res,rej)=>{ const r = indexedDB.open('mesa-cartas',1); r.onupgradeneeded = ()=>r.result.createObjectStore('kv'); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); },
   async get(){ const db = await this.idb(); return new Promise((res,rej)=>{ const q = db.transaction('kv').objectStore('kv').get('cartas'); q.onsuccess = ()=>res(q.result||null); q.onerror = ()=>rej(q.error); }); },
