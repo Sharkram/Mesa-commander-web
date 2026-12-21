@@ -3403,6 +3403,11 @@ window.addEventListener('resize',()=>{ try{ if(App.view==='game' && typeof Game!
 let _actx = null;
 function beep(){ try{ _actx = _actx || new (window.AudioContext||window.webkitAudioContext)(); const t = _actx.currentTime; for(const [f,d] of [[660,0],[880,.13]]){ const o = _actx.createOscillator(), g = _actx.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001,t+d); g.gain.exponentialRampToValueAtTime(0.25,t+d+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+d+0.18); o.connect(g).connect(_actx.destination); o.start(t+d); o.stop(t+d+0.2); } }catch(e){} }
 document.addEventListener('pointerdown',()=>{ try{ _actx = _actx || new (window.AudioContext||window.webkitAudioContext)(); if(_actx.state==='suspended') _actx.resume(); }catch(e){} },{once:true,capture:true});
+/* Toque de trompeta cuando te atacan */
+function trumpet(){ try{ _actx = _actx || new (window.AudioContext||window.webkitAudioContext)(); const t0 = _actx.currentTime; const N = [[392,0,.14],[523,.16,.14],[659,.32,.14],[784,.48,.5]];
+  for(const [f,d,len] of N){ const o = _actx.createOscillator(), o2 = _actx.createOscillator(), g = _actx.createGain(), lp = _actx.createBiquadFilter(); o.type = 'sawtooth'; o2.type = 'square'; o.frequency.value = f; o2.frequency.value = f*1.003; lp.type = 'lowpass'; lp.frequency.value = 2600;
+    g.gain.setValueAtTime(0.0001,t0+d); g.gain.exponentialRampToValueAtTime(0.16,t0+d+0.03); g.gain.setValueAtTime(0.13,t0+d+len-0.05); g.gain.exponentialRampToValueAtTime(0.0001,t0+d+len+0.06);
+    o.connect(lp); o2.connect(lp); lp.connect(g).connect(_actx.destination); o.start(t0+d); o2.start(t0+d); o.stop(t0+d+len+0.1); o2.stop(t0+d+len+0.1); } }catch(e){} }
 async function saveProf(){
   LS.set('prof',App.prof);
   if(online()){ try{ await Cap.db.doc(`data/users/${Cap.uid}/profile`).set({prof:App.prof}); }catch(e){ if(e && e.code==='invalid_argument') toast('La imagen es demasiado grande para guardarla en la nube','err'); } }
@@ -4247,7 +4252,13 @@ const Game = {
   st(){ return Net.st; },
   onState(){
     const st = this.st(); if(!st) return;
-    { const me = this.me(); const mine = st.started && st.winner==null && (st.pend.some(p=>p.s===me) || (st.prio===me && !st.pend.length)); if(mine && !this.wasMine && !Net.local && !Net.solo && App.prof.sound!==false) beep(); this.wasMine = mine; }
+    { const me = this.me(); const mine = st.started && st.winner==null && (st.pend.some(p=>p.s===me) || (st.prio===me && !st.pend.length)); const atk = st.bf.filter(id=>{ const c = st.C[id]; if(!c.atk) return false; if(c.atk.pw){ const W = st.C[c.atk.pw]; return !!W && W.ctl===me; } return c.atk.p===me; });
+      const sig = atk.slice().sort().join(','); const prevA = this.atkSig||''; this.atkSig = sig;
+      const newAtk = atk.length && atk.some(id=>!prevA.split(',').includes(id));
+      let played = false;
+      if(newAtk && !Net.local && !Net.solo && App.prof.sound!==false){ trumpet(); played = true; }
+      if(newAtk && !Net.local){ const who = st.active!=null && st.P[st.active] ? st.P[st.active].name : 'Un rival'; toast(`⚔️ ${who} te ataca con ${atk.length} criatura${atk.length>1?'s':''}`,'err'); }
+      if(mine && !this.wasMine && !played && !Net.local && !Net.solo && App.prof.sound!==false) beep(); this.wasMine = mine; }
     if(App.view==='lobby'){ go('game',Net.code); return; }
     if(App.view!=='game') return;
     if(Net.local && st.winner==null){
