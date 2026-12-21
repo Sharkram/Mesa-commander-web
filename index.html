@@ -202,7 +202,7 @@ table.vt{width:100%;border-collapse:collapse;font-size:14px}table.vt td{padding:
 .zoomov{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out;animation:zin .15s ease-out}
 .zoomov .bigwrap{width:min(94vw,66vh)}.zoomov .bigwrap .bigpt{font-size:min(5vw,3.4vh)}.zoomov .cd.big{--cw:min(94vw,66vh);margin:0}
 .zoomov .zx{position:absolute;top:12px;right:14px;color:#fff;font-size:26px;opacity:.8}
-.bigwrap,.cd.big{cursor:zoom-in}.zoomov .bigwrap,.zoomov .cd.big{cursor:zoom-out}
+.bigwrap,.cd.big{cursor:zoom-in}[data-cid]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.zoomov .bigwrap,.zoomov .cd.big{cursor:zoom-out}
 @keyframes zin{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
 </style></head><body>
 <div id="app"><div class="load">Cargando la mesa…</div></div>
@@ -4329,7 +4329,7 @@ const Game = {
     for(const p of st.pend){
       if(p.s!==me){ out.push(`<div class="banner">Esperando a ${h(st.P[p.s].name)}: ${({mull:'decide su mano inicial',attack:'declara atacantes',block:'declara bloqueadores',discard:'descarta',legend:'regla de leyendas',cz:'decide si su comandante va a la zona de mando',tg:'elige objetivos',scry:'adivina o vigila',pick:'elige cartas',asktype:'elige un tipo de criatura',askcolor:'elige un color'})[p.k]||p.k}</div>`); continue; }
       const P = st.P[me];
-      if(p.k==='mull'){ const n = Math.max(0,P.mull-1); out.push(`<div class="prompt"><b>Mano inicial</b><span class="small">Mulligans: ${P.mull}${P.mull===0?' (el primero es gratis)':''}${n?` · elige ${n} carta(s) de tu mano para el fondo (${this.sel.length}/${n})`:''}</span><span class="grow"></span><button class="btn" data-g="mull" ${P.mull>=7?'disabled':''}>Mulligan</button><button class="btn pri" data-g="keep" ${this.sel.length!==n?'disabled':''}>Quedarme</button></div>`); }
+      if(p.k==='mull'){ const n = Math.max(0,P.mull-1); out.push(`<div class="prompt"><b>Mano inicial</b><span class="small mute">Mantén pulsada una carta (o clic derecho) para verla en grande.</span><span class="small">Mulligans: ${P.mull}${P.mull===0?' (el primero es gratis)':''}${n?` · elige ${n} carta(s) de tu mano para el fondo (${this.sel.length}/${n})`:''}</span><span class="grow"></span><button class="btn" data-g="mull" ${P.mull>=7?'disabled':''}>Mulligan</button><button class="btn pri" data-g="keep" ${this.sel.length!==n?'disabled':''}>Quedarme</button></div>`); }
       if(p.k==='attack') out.push(`<div class="prompt"><b>Declara atacantes</b><span class="grow"></span><button class="btn" data-g="noattack">No atacar</button><button class="btn pri" data-g="attack">Elegir atacantes</button></div>`);
       if(p.k==='block') out.push(`<div class="prompt"><b>¡Te atacan!</b> <span class="small">${this.attackersVs(me).map(id=>h(this.face(id).name)).join(', ')}</span><span class="grow"></span><button class="btn" data-g="noblock">No bloquear</button><button class="btn pri" data-g="block">Elegir bloqueadores</button></div>`);
       if(p.k==='discard') out.push(`<div class="prompt"><b>Descarta ${p.n} carta(s)</b><span class="small">por tamaño máximo de mano — tócalas en tu mano (${this.sel.length}/${p.n})</span><span class="grow"></span><button class="btn pri" data-g="discard" ${this.sel.length!==p.n?'disabled':''}>Descartar</button></div>`);
@@ -4803,6 +4803,7 @@ const Game = {
              <li><b>Reglas:</b> combate con volar, alcance, arrollar, toque mortal, vínculo vital, dañar primero y dos veces, vigilancia, prisa, amenaza, defensor e infectar; indestructible, antimaleficio, velo y custodia; daño de comandante y veneno.</li>
              <li><b>Eliminación:</b> destruir, exiliar o devolver a la mano (un objetivo o «todas las…»), contrarrestar, daño a un objetivo, a cada oponente o a todas las criaturas, pelear y morder, robar el control, niebla.</li>
              <li><b>Cartas y biblioteca:</b> robar, descartar la mano (Windfall), moler y moler hasta tierra, adivinar y vigilar, mirar y reordenar, explorar, descubrir, tutores, buscar tierras básicas, barajar en la biblioteca.</li>
+             <li><b>Ver una carta en grande:</b> mantén pulsada cualquier carta (o clic derecho en el ordenador), también durante el mulligan. En la ficha de una carta, toca la carta grande. Toca otra vez o pulsa Esc para cerrar.</li>
              <li><b>Cementerio:</b> reanimar, recuperar a la mano, Living Death y regresos en masa.</li>
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
@@ -4910,6 +4911,14 @@ document.addEventListener('click',e=>{
   const el = c.closest('.bigwrap') || c; const z = document.createElement('div'); z.className = 'zoomov';
   z.innerHTML = el.outerHTML + '<span class="zx">✕</span>'; document.body.appendChild(z); e.stopPropagation(); e.preventDefault();
 },true);
+/* Mantener pulsada una carta (o clic derecho) la abre en grande, también en el mulligan */
+function zoomCard(id){ try{ const Game = window.__mesa && window.__mesa.Game; if(!Game) return false; const st = Game.st(); const c = st && st.C[id]; if(!c) return false; const me = Game.me(); if((c.fd && c.ctl!==me) || (['hand','lib'].includes(c.zone) && c.own!==me)) return false; const d = Game.face(id); if(!d) return false; const z = document.createElement('div'); z.className = 'zoomov'; z.innerHTML = cardHTML(d,{cls:'big'}) + '<span class="zx">✕</span>'; document.body.appendChild(z); return true; }catch(e){ return false; } }
+let zT = null, zX = 0, zY = 0, zFired = false;
+document.addEventListener('pointerdown',e=>{ const cd = e.target.closest('[data-cid]'); if(!cd || cd.closest('.zoomov')) return; zFired = false; zX = e.clientX; zY = e.clientY; clearTimeout(zT); zT = setTimeout(()=>{ if(zoomCard(cd.dataset.cid)){ zFired = true; if(navigator.vibrate) try{ navigator.vibrate(15); }catch(_){} } },450); },true);
+document.addEventListener('pointermove',e=>{ if(zT && Math.hypot(e.clientX-zX,e.clientY-zY)>10){ clearTimeout(zT); zT = null; } },true);
+['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,()=>{ clearTimeout(zT); zT = null; },true));
+document.addEventListener('click',e=>{ if(zFired && !e.target.closest('.zoomov')){ zFired = false; e.stopPropagation(); e.preventDefault(); } },true);
+document.addEventListener('contextmenu',e=>{ const cd = e.target.closest('[data-cid]'); if(cd && zoomCard(cd.dataset.cid)){ e.preventDefault(); zFired = false; } },true);
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const z = document.querySelector('.zoomov'); if(z){ z.remove(); e.stopPropagation(); } } },true);
 </script>
 </body></html>
