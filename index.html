@@ -176,13 +176,20 @@ label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
 .atkl .r .cd{--cw:44px}
 .banner{background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}
 .oppm{display:none}
+@media(min-width:761px){
+ .opps{flex:1 1 0;min-height:0;align-items:stretch}
+ .opps .board{min-height:0;overflow-y:auto}
+ .opp .zone{--cw:var(--cw0,66px)}
+ .mine{flex:1 1 0}
+}
 @media(max-width:760px){
  :root{--cw:50px;--hw:72px}
  .opps{display:none}
  .oppm{display:flex;gap:6px;overflow-x:auto;padding:6px;flex:none}
  .oppm .ob{flex:none;border-radius:10px;padding:6px 8px;background:var(--bg3);border:1px solid var(--line);display:flex;align-items:center;gap:6px;font-size:13px}
  .oppm .ob.act{border-color:var(--brass)}.oppm .ob.on{background:color-mix(in srgb,var(--brass) 20%,var(--bg3))}.oppm .ob.prio{box-shadow:0 0 0 2px var(--brass2)}
- .oppview{flex:none;max-height:38dvh;overflow:auto;margin:0 6px}
+ .oppview{flex:1 1 0;min-height:0;max-height:none;overflow:auto;margin:0 6px}
+ .mine{flex:1 1 0}
  .ph .nm{max-width:9ch}
  .steps span{font-size:11px;padding:2px 6px}
 }
@@ -3388,6 +3395,10 @@ const BACKS = [
 const App = { view:'home', prof: LS.get('prof',{name:'',mat:{p:'fieltro',img:null,tint:0},sleeve:{p:'onice',img:null},stops:null}), decks: LS.get('decks',[]), cards: LS.get('cards',{}), deck:null };
 function matCSS(m){ m = m||{}; if(m.img) return `url('${m.img}') center/cover`; return (MATS.find(x=>x.id===m.p)||MATS[0]).css; }
 function backCSS(b){ b = b||{}; if(b.img) return `url('${b.img}') center/cover`; return (BACKS.find(x=>x.id===b.p)||BACKS[0]).css; }
+/* Aviso sonoro cuando te toca (pasar prioridad o decidir algo) */
+let _actx = null;
+function beep(){ try{ _actx = _actx || new (window.AudioContext||window.webkitAudioContext)(); const t = _actx.currentTime; for(const [f,d] of [[660,0],[880,.13]]){ const o = _actx.createOscillator(), g = _actx.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001,t+d); g.gain.exponentialRampToValueAtTime(0.25,t+d+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+d+0.18); o.connect(g).connect(_actx.destination); o.start(t+d); o.stop(t+d+0.2); } }catch(e){} }
+document.addEventListener('pointerdown',()=>{ try{ _actx = _actx || new (window.AudioContext||window.webkitAudioContext)(); if(_actx.state==='suspended') _actx.resume(); }catch(e){} },{once:true,capture:true});
 async function saveProf(){
   LS.set('prof',App.prof);
   if(online()){ try{ await Cap.db.doc(`data/users/${Cap.uid}/profile`).set({prof:App.prof}); }catch(e){ if(e && e.code==='invalid_argument') toast('La imagen es demasiado grande para guardarla en la nube','err'); } }
@@ -4232,6 +4243,7 @@ const Game = {
   st(){ return Net.st; },
   onState(){
     const st = this.st(); if(!st) return;
+    { const me = this.me(); const mine = st.started && st.winner==null && (st.pend.some(p=>p.s===me) || (st.prio===me && !st.pend.length)); if(mine && !this.wasMine && !Net.local && !Net.solo && App.prof.sound!==false) beep(); this.wasMine = mine; }
     if(App.view==='lobby'){ go('game',Net.code); return; }
     if(App.view!=='game') return;
     if(Net.local && st.winner==null){
@@ -4262,7 +4274,7 @@ const Game = {
       <div class="gbar"><button class="btn sm" data-g="menu" aria-label="Menú">≡</button>
         <span class="small" style="white-space:nowrap">T${st.turn} · <b>${h(st.active!=null?st.P[st.active].name:'—')}</b></span>
         <div class="steps" data-keep-scroll="steps">${E.STEPS.map(s=>`<span class="${st.step===s?'on':''}">${E.STEP_ES[s]}</span>`).join('')}</div>
-        ${Net.local&&st.order.length>1?`<button class="btn sm" data-g="seat" aria-label="Cambiar de jugador">👤 ${h(st.P[me]?st.P[me].name:'')}</button>`:''}<button class="btn sm" data-g="log" aria-label="Registro">📜</button><button class="btn sm" data-g="stops" aria-label="Paradas">⏸️</button></div>
+        ${Net.local&&st.order.length>1?`<button class="btn sm" data-g="seat" aria-label="Cambiar de jugador">👤 ${h(st.P[me]?st.P[me].name:'')}</button>`:''}<button class="btn sm" data-g="log" aria-label="Registro">📜</button><button class="btn sm" data-g="stops" aria-label="Paradas">⏸️</button><button class="btn sm" data-g="sound" aria-label="Sonido cuando te toca" title="Sonido cuando te toca">${App.prof.sound===false?'🔕':'🔔'}</button></div>
       <div class="opps" style="--n:${Math.max(1,opps.length)}">${opps.map(s=>this.board(s,true)).join('')}</div>
       <div class="oppm">${opps.map(s=>{ const p = st.P[s]; return `<button class="ob ${s===st.active?'act':''} ${s===this.oppView?'on':''} ${st.prio===s?'prio':''}" data-opp="${s}">${p.lost?'☠ ':''}<b>${h(p.name)}</b> <span class="life" style="font-size:17px">${p.life}</span>${p.poison?` ☣${p.poison}`:''} ✋${p.hand.length}</button>`; }).join('')}</div>
       ${opps.length?`<div class="oppm oppview" style="display:${this.oppView!=null?'':'none'}">${this.oppView!=null?this.board(this.oppView,true):''}</div>`:''}
@@ -4896,6 +4908,7 @@ document.addEventListener('click',e=>{
     case 'tokens': Game.tokenSheet(); break;
     case 'log': Game.logSheet(); break;
     case 'stops': Game.stopsSheet(); break;
+    case 'sound': App.prof.sound = App.prof.sound===false; saveProf(); if(App.prof.sound) beep(); toast(App.prof.sound?'Sonará cuando te toque':'Sin sonido'); Game.render(); break;
     case 'menu': Game.menuSheet(); break;
     case 'seat': openPick('Ver y actuar como…', st.order.filter(s=>!st.P[s].lost).map(s=>({v:s,l:st.P[s].name+(s===st.prio?' (tiene la prioridad)':'')})), v=>{ Net.seat = +v; Game.sel = []; Game.mode = null; Game.render(); }); break;
   }
