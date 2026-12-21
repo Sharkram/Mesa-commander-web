@@ -824,7 +824,7 @@ const E = (() => {
       if(sCtl===P.ctl && sf && (sf.colors||[]).includes('R') && tgtCtl!=null && tgtCtl!==P.ctl && has(P,/^If a red source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus 2/i)) n += 2; }
     const sg = st.stagger; if(sg && !(st.active===sg.by && st.turn>sg.turn) && tgtCtl===sg.p) n *= 2;
     if(ref.p!=null){ const Pa = perms0.find(P=>P.ctl===ref.p && P.att && st.C[P.att] && st.C[P.att].zone==='bf' && has(P,/^All damage that would be dealt to you is dealt to enchanted creature instead/i)); if(Pa){ ref = {c:Pa.att}; tgtCtl = st.C[Pa.att].ctl; log(st,ref.c && st.C[ref.c].ctl,`⚙ El daño va a ${cn(st,Pa.att)} (${face(st,Pa).name})`); } }
-    if(perms0.some(P=>has(P,/^Damage can't be prevented\.?$/i))) return {n, ref};
+    if(st.noPrevT===st.turn || perms0.some(P=>has(P,/^Damage can't be prevented\.?$/i))) return {n, ref};
     const T = ref.c ? st.C[ref.c] : null; let prev = 0; const draws = [];
     if(S && S.noDmgBy && st.C[S.noDmgBy] && st.C[S.noDmgBy].zone==='bf') prev = n;
     if(ref.p!=null && st.P[ref.p] && st.P[ref.p].noDmgT===st.turn) prev = n;
@@ -835,7 +835,8 @@ const E = (() => {
       if(T && T.id===P.id && has(P,/^If a source would deal damage to this creature, prevent that damage/i)){ draws.push(n); prev = n; }
       if(T && T.id!==P.id && T.ctl===P.ctl && isT(face(st,T),'dinosaur') && has(P,/^If a source would deal damage to another Dinosaur you control, prevent all but 1 of that damage/i)) prev = Math.max(prev, n-1);
     }
-    prev = Math.min(prev, n);
+    { const obj = ref.p!=null ? st.P[ref.p] : T; if(obj && obj.prevN && obj.prevN.turn===st.turn && obj.prevN.n>0 && prev<n){ const k = Math.min(obj.prevN.n, n-prev); obj.prevN.n -= k; prev += k; } if(ref.p!=null && st.P[ref.p].prevAll===st.turn && prev<n){ st.P[ref.p].prevAll = null; prev = n; } }
+    prev = Math.min(prev, n); st._prevLast = prev;
     if(prev>0){ n -= prev; log(st, tgtCtl, `⚙ Se previenen ${prev} de daño`);
       if(ref.p!=null) for(const P of perms0) if(P.ctl===ref.p && has(P,/^Whenever damage that would be dealt to you is prevented, put that many \+1\/\+1 counters on this creature/i)){ P.cnt['+1/+1'] = (P.cnt['+1/+1']||0)+cntMod(st,P,'+1/+1',prev); inv(st); }
       for(const k of draws) if(sCtl!=null && !st.P[sCtl].lost) draw(st,sCtl,k); }
@@ -1098,7 +1099,7 @@ const E = (() => {
         if((lm = L.match(/^choose a color\. (.+?) you control gain protection from the chosen color until end of turn$/i))){ P.steps.push({op:'pickcolor'}, {op:'protall', q:lm[1].toLowerCase().replace(/s$/,'').replace(/creatures?$/,'creature')}); continue; }
         if(/^for each player, choose up to one target creature card in that player's graveyard\. put those cards onto the battlefield under your control$/i.test(L)){ P.steps.push({op:'pick', zone:'allgy', who:'you', q:'creature', n:8, up:true, perOwner:true, dest:'bf', desc:'Elige hasta una criatura de cada cementerio'}); continue; }
         if((lm = L.match(/^each player chooses any number of creatures they control with total power (\d+) or less, then sacrifices all other creatures they control$/i))){ P.steps.push({op:'pick', zone:'bf', who:'all', q:'creature', n:99, up:true, maxPow:+lm[1], dest:'keepsac', desc:`Elige qué criaturas conservas (fuerza total ${lm[1]} o menos); el resto se sacrifica`}); continue; }
-        { let hitE = null, mmE = null; const L2 = L.replace(/\.$/,''); for(const e of CXL){ if(e.coin || e.dice) continue; const mm = L2.match(e.re); if(mm && !(e.last && lastTi==null)){ hitE = e; mmE = mm; break; } } if(hitE){ const nd = typeof hitE.needs==='function' ? hitE.needs(mmE) : hitE.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); P.steps.push({op:'cx', id:hitE.id, tis, m:[...mmE], li: hitE.last ? lastTi : null}); continue; } }
+        { let hitE = null, mmE = null; const L2 = L.replace(/\.$/,''); for(const e of CXL){ if(e.coin || e.dice) continue; const mm = L2.match(e.re); if(mm && (!e.test || e.test(mm)) && !(e.last && lastTi==null)){ hitE = e; mmE = mm; break; } } if(hitE){ const nd = typeof hitE.needs==='function' ? hitE.needs(mmE) : hitE.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); P.steps.push({op:'cx', id:hitE.id, tis, m:[...mmE], li: hitE.last ? lastTi : null}); continue; } }
         if(/^all permanents you control phase out, and until your next turn, your life total can't change$/i.test(L)){ P.steps.push({op:'phaseout', all:true}, {op:'lifelock'}); continue; }
         if(/^exile target card that's an instant or sorcery from your graveyard\. for each card exiled this way, copy it, and you may cast the copy without paying its mana cost$/i.test(L)){ const ti = T({k:'gy', q:'instant or sorcery'}); P.steps.push({op:'exile', ti}, {op:'copycastfree', ti, same:true}); continue; }
         if(/^until end of turn, target creature gains "if this creature would deal combat damage to a player, prevent that damage\. this creature's controller and that player each draw half that many cards, rounded down\.?"\.?$/i.test(L)){ const ti = T({k:'perm', q:'creature', ctl:null}); P.steps.push({op:'sokrates', ti}); continue; }
@@ -1135,7 +1136,7 @@ const E = (() => {
     return P;
 
     function proc(s){
-      { const v = [s, s.replace(/^then /i,'')]; const sh = esc(nmShort); for(const x of v.slice()) v.push(x.replace(new RegExp(sh,'g'),'~')); for(const e of CXL){ let mm = null; for(const x of v){ mm = x.match(e.re); if(mm) break; } if(!mm) continue; const li = e.last ? (lastTi!=null ? lastTi : (P.needs.length ? P.needs.length-1 : null)) : null; if(e.coin) return [{op:'coin', win:[], lose:[]}]; if(e.dice){ const w = mm[1].toLowerCase(); const sides = +(w.match(/\d+/)||[0])[0] || ({'four-sided die':4,'six-sided die':6,'eight-sided die':8,'ten-sided die':10,'twelve-sided die':12,'twenty-sided die':20})[w] || 6; return [{op:'dice', sides, rows:[], hi:[]}]; } const nd = typeof e.needs==='function' ? e.needs(mm) : e.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); return [{op:'cx', id:e.id, tis, m:[...mm], li}]; } }
+      { const v = [s, s.replace(/^then /i,'')]; const sh = esc(nmShort); for(const x of v.slice()) v.push(x.replace(new RegExp(sh,'g'),'~')); for(const e of CXL){ let mm = null; for(const x of v){ mm = x.match(e.re); if(mm && (!e.test || e.test(mm))) break; mm = null; } if(!mm) continue; const li = e.last ? (lastTi!=null ? lastTi : (P.needs.length ? P.needs.length-1 : null)) : null; if(e.coin) return [{op:'coin', win:[], lose:[]}]; if(e.dice){ const w = mm[1].toLowerCase(); const sides = +(w.match(/\d+/)||[0])[0] || ({'four-sided die':4,'six-sided die':6,'eight-sided die':8,'ten-sided die':10,'twelve-sided die':12,'twenty-sided die':20})[w] || 6; return [{op:'dice', sides, rows:[], hi:[]}]; } const nd = typeof e.needs==='function' ? e.needs(mm) : e.needs; const tis = (nd||[]).map(sp=>T(Object.assign({},sp))); return [{op:'cx', id:e.id, tis, m:[...mm], li}]; } }
       s = s.replace(/^then /i,'');
       s = equalTo(s);
       { const um = s.match(/^(?:you may )?(.+?) unless (?:that player|its controller|they) pays? \{(\d+)\}$/i); if(um && !/^counter /i.test(um[1])){ const body = matchSentence(/^(draw|gain|create|put|mill|scry)/i.test(um[1]) ? 'you '+um[1] : um[1]); if(!body) return null; return [{op:'payorelse', n:+um[2], rest:body}]; } }
@@ -1973,7 +1974,7 @@ const E = (() => {
   const setPrep = (st,c,v) => { if(c && c.zone==='bf'){ c.prep = !!v; inv(st); log(st,c.ctl,`📖 ${face(st,c).name} ${v?'queda preparada':'deja de estar preparada'}`); } };
   cx('prepself', /^(?:this creature|~|[A-Z][a-z]+) becomes prepared$/, [], (z)=>{ setPrep(z.st,z.src,true); });
   cx('prepself2', /^(?:this creature|~) becomes prepared$/i, [], (z)=>{ setPrep(z.st,z.src,true); });
-  cx('prepcond', /^(?:then )?if (.+?), (?:this creature|~|it) becomes prepared$/i, [], (z)=>{ const ok = prepCond(z.st,z.s,z.src,z.m[1]); if(ok) setPrep(z.st,z.src,true); }, {test:(m)=>prepCond({P:{},bf:[]},0,null,m[1])!==undefined});
+  cx('prepcond', /^(?:then )?if (.+?), (?:this creature|~|it) becomes prepared$/i, [], (z)=>{ const ok = prepCond(z.st,z.s,z.src,z.m[1]); if(ok) setPrep(z.st,z.src,true); });
   cx('preptgt', /^target creature(?: that attacked this turn)? becomes (prepared|unprepared)$/i, [{k:'perm', q:'creature'}], (z)=>{ setPrep(z.st,z.C[0],/^prepared$/i.test(z.m[1])); });
   cx('prepall', /^each creature you control becomes prepared$/i, [], (z)=>{ for(const id of crs(z.st,z.s)) z.st.C[id].prep = true; inv(z.st); z.D('Tus criaturas quedan preparadas'); });
   cx('unprep', /^it becomes unprepared$/i, [], (z)=>{ const C = z.LC || (z.src && z.src.att && z.st.C[z.src.att]); setPrep(z.st,C,false); });
@@ -1984,8 +1985,59 @@ const E = (() => {
   cx('coinflip', /^(?:you may )?flip a coin$/i, [], ()=>{}, {coin:true});
   cx('dice', /^roll an? (d\d+|four-sided die|six-sided die|eight-sided die|ten-sided die|twelve-sided die|twenty-sided die)$/i, [], ()=>{}, {dice:true});
   cx('d4tres', /^roll a d4 and create a number of treasure tokens equal to the result$/i, [], (z)=>{ const n = 1 + Math.floor(rng(z.st.seq+':d4:'+z.st.nid)()*4); makeTokens(z.st,z.s,TOKDEF.treasure,n,false); z.D(`🎲 Saca ${n}: crea ${n} Tesoro(s)`); });
+  /* ---- daño en grupo / fuentes variadas ---- */
+  const dmgWho = (z,part) => { const st = z.st, s = z.s, ev = z.ctx.ev || {}; part = part.trim().toLowerCase(); let m; const out = [];
+    const evP = ev.p!=null ? ev.p : (ev.c && st.C[ev.c] ? st.C[ev.c].ctl : null);
+    if((m = part.match(/^each (other )?creature( without flying| with flying| your opponents control| you don't control| you control)?(?: and each (planeswalker|player))?$/))){ for(const id of st.bf){ const c = st.C[id]; if(!isT(face(st,c),'creature')) continue; if(m[1] && z.src && id===z.src.id) continue; const w = m[2]||''; if(/without flying/.test(w) && hasKw(st,c,'flying')) continue; if(/ with flying/.test(w) && !hasKw(st,c,'flying')) continue; if(/opponents|don't/.test(w) && c.ctl===s) continue; if(/you control/.test(w) && c.ctl!==s) continue; out.push({c:id}); } if(m[3]==='player') for(const p of alive(st)) out.push({p}); if(m[3]==='planeswalker') for(const id of st.bf) if(isT(face(st,st.C[id]),'planeswalker')) out.push({c:id}); return out; }
+    if(/^each player$/.test(part)) return alive(st).map(p=>({p}));
+    if(/^each (opponent|other player)$/.test(part)) return OPPS(st,s).map(p=>({p}));
+    if(/^each planeswalker$/.test(part)) return st.bf.filter(id=>isT(face(st,st.C[id]),'planeswalker')).map(c=>({c}));
+    if(/^you$/.test(part)) return [{p:s}];
+    if(/^(that player|its controller|that creature's controller|that permanent's controller)$/.test(part)) return evP!=null ? [{p:evP}] : (z.LC ? [{p:z.LC.ctl}] : []);
+    if(/^defending player$/.test(part)){ const d = z.src && z.src.atk ? z.src.atk.p : evP; return d!=null ? [{p:d}] : []; }
+    if(/^(that creature|it|that permanent)$/.test(part)){ const id = ev.c || (z.L && z.L.c); return id ? [{c:id}] : []; }
+    if(/^(any target|target .+)$/.test(part)) return z.R.filter(Boolean).slice(0,1);
+    return null; };
+  cx('dmggroup', /^(~|this creature|this enchantment|this artifact|this aura|this land|this equipment|it|equipped creature|enchanted creature) deals (\d+|x|that much) damage to (.+?)(?: and (\d+) damage to (you|that creature's controller|its controller))?$/i,
+    (m)=> /(^|and )(any target|target )/.test(m[3]) ? [ /any target/.test(m[3]) ? {k:'any'} : /target player|target opponent/.test(m[3]) ? {k:'player', opp:/opponent/.test(m[3])} : {k:'perm', q:/planeswalker/.test(m[3]) ? 'creature or planeswalker' : 'creature'} ] : [],
+    (z)=>{ const ev = z.ctx.ev || {}; const n = /^x$/i.test(z.m[2]) ? z.X : /that much/i.test(z.m[2]) ? (ev.n||0) : +z.m[2]; const parts = z.m[3].split(/ and (?=each|you$|that|its|defending|any target|target)/i); const old = z.src;
+      if(/^(equipped|enchanted) creature$/i.test(z.m[1]) && z.src && z.src.att) z.setSrc(z.st.C[z.src.att]);
+      for(const pt of parts){ const w = dmgWho(z,pt); if(!w) continue; for(const r of w) z.hurt(r,n); }
+      if(z.m[4]){ const w2 = dmgWho(z,z.m[5]); for(const r of w2||[]) z.hurt(r,+z.m[4]); }
+      z.setSrc(old); }, {test:(m)=>/each |that player|that creature|\byou\b|its controller|defending player|^it$|that permanent/i.test(m[3])});
+  cx('selfpow', /^target creature deals damage to itself equal to its power$/i, [{k:'perm', q:'creature'}], (z)=>{ const C = z.C[0]; if(C){ const old = z.src; z.setSrc(C); z.hurt({c:C.id}, Math.max(0,power(z.st,C))); z.setSrc(old); } });
+  cx('evpowtgt', /^(?:you may have )?it deals damage equal to its power to target creature$/i, [{k:'perm', q:'creature'}], (z)=>{ const A = (z.ctx.ev && z.st.C[z.ctx.ev.c]) || z.LC || z.src; if(A && z.R[0]){ const old = z.src; z.setSrc(A); z.hurt(z.R[0], Math.max(0,power(z.st,A))); z.setSrc(old); } });
+  cx('evmuch', /^it deals that much damage to any target$/i, [{k:'any'}], (z)=>{ const A = (z.ctx.ev && z.st.C[z.ctx.ev.c]) || z.src; const old = z.src; if(A) z.setSrc(A); if(z.R[0]) z.hurt(z.R[0], (z.ctx.ev && z.ctx.ev.n)||0); z.setSrc(old); });
+  cx('dmgexile', /^if a creature dealt damage this way would die this turn, exile it instead$/i, [], (z)=>{ for(const h of z.st._hl||[]) if(h.c && z.st.C[h.c]) z.st.C[h.c].exlT = z.st.turn; });
+  cx('dmggain', /^you gain life equal to the damage (?:dealt|prevented) this way$/i, [], (z)=>{ const n = (z.st._hl||[]).reduce((a,h)=>a+h.n,0) || (z.st._prevLast||0); gainL(z.st,z.s,n); z.D(`Gana ${n} vidas`); });
+  cx('noprevent', /^damage can't be prevented this turn$/i, [], (z)=>{ z.st.noPrevT = z.st.turn; z.D('El daño no se puede prevenir este turno'); });
+  cx('nocombatdmg', /^(?:if you do, )?(?:this creature|~|it) assigns no combat damage this turn(?: and defending player loses (\d+) life)?$/i, [], (z)=>{ if(z.src){ z.src.tmp.noCD = true; } if(z.m[1]){ const d = z.src && z.src.atk ? z.src.atk.p : null; if(d!=null) loseL(z.st,d,+z.m[1]); } });
+  cx('prevnext', /^prevent the next (\d+|x) damage that would be dealt to (any target|target creature|target player|target creature or player|you|this creature|target creature you control) this turn$/i, (m)=>/any target/i.test(m[2]) ? [{k:'any'}] : /target creature or player/i.test(m[2]) ? [{k:'any'}] : /target player/i.test(m[2]) ? [{k:'player'}] : /target creature/i.test(m[2]) ? [{k:'perm', q:'creature', ctl:/you control/i.test(m[2])?'you':undefined}] : [], (z)=>{ const n = /^x$/i.test(z.m[1]) ? z.X : +z.m[1]; let r = z.R[0]; if(/^you$/i.test(z.m[2])) r = {p:z.s}; if(/this creature/i.test(z.m[2]) && z.src) r = {c:z.src.id}; if(!r) return; const obj = r.p!=null ? z.st.P[r.p] : z.st.C[r.c]; if(!obj) return; obj.prevN = {turn:z.st.turn, n:((obj.prevN && obj.prevN.turn===z.st.turn) ? obj.prevN.n : 0) + n}; z.D(`Se prevendrán los próximos ${n} de daño`); });
+  cx('cop', /^the next time a source of your choice would deal damage to you this turn, prevent that damage$/i, [], (z)=>{ z.st.P[z.s].prevAll = z.st.turn; z.D('Se prevendrá el próximo daño que te hagan este turno'); });
+  /* ---- vida ---- */
+  cx('ctlloses', /^(its controller|that creature's controller|that permanent's controller|defending player|they|that player) loses? (\d+|x|that much) life$/i, [], (z)=>{ const ev = z.ctx.ev || {}; const n = /^x$/i.test(z.m[2]) ? z.X : /that much/i.test(z.m[2]) ? (ev.n||0) : +z.m[2]; let p = null; const w = z.m[1].toLowerCase();
+    if(w==='defending player') p = z.src && z.src.atk ? z.src.atk.p : (ev.p!=null ? ev.p : null); else if(w==='they' || w==='that player') p = ev.p!=null ? ev.p : (ev.c && z.st.C[ev.c] ? z.st.C[ev.c].ctl : (z.L && z.L.p!=null ? z.L.p : null)); else p = z.LC ? z.LC.ctl : (ev.c && z.st.C[ev.c] ? z.st.C[ev.c].ctl : null);
+    if(p!=null){ loseL(z.st,p,n); z.D(`${nm(z.st,p)} pierde ${n} vidas`); } });
+  cx('halfwho', /^(that player|you|target opponent|target player|each player|each opponent) loses? half (?:their|your) life, rounded up$/i, (m)=>/^target/i.test(m[1]) ? [{k:'player', opp:/opponent/i.test(m[1])}] : [], (z)=>{ const w = z.m[1].toLowerCase(); const ev = z.ctx.ev||{}; const ps = w==='you' ? [z.s] : w==='each player' ? alive(z.st) : w==='each opponent' ? OPPS(z.st,z.s) : /^target/.test(w) ? (z.R[0] && z.R[0].p!=null ? [z.R[0].p] : []) : (ev.p!=null ? [ev.p] : []); for(const p of ps){ const n = Math.ceil(z.st.P[p].life/2); loseL(z.st,p,n); z.D(`${nm(z.st,p)} pierde ${n} vidas`); } });
+  cx('youlosemuch', /^you lose that much life$/i, [], (z)=>{ loseL(z.st,z.s,(z.ctx.ev && z.ctx.ev.n)||0); });
+  cx('youlosetou', /^you lose life equal to (?:that creature's|its) (toughness|power)$/i, [], (z)=>{ const C = (z.ctx.ev && z.st.C[z.ctx.ev.c]) || z.LC; const n = C ? Math.max(0, /tough/i.test(z.m[1]) ? (C.zone==='bf' ? tough(z.st,C) : num(face(z.st,C).tou)) : (C.zone==='bf' ? power(z.st,C) : num(face(z.st,C).pow))) : 0; loseL(z.st,z.s,n); });
+  cx('otherslose', /^each other player loses (\d+) life$/i, [], (z)=>{ for(const p of OPPS(z.st,z.s)) loseL(z.st,p,+z.m[1]); });
+  cx('opplostturn', /^each opponent loses life equal to the life (?:that player|they) lost this turn$/i, [], (z)=>{ for(const p of OPPS(z.st,z.s)){ const t = z.st.P[p].tlf; const n = t && t.turn===z.st.turn ? (t.l||0) : 0; loseL(z.st,p,n); } });
+  cx('opdiscardlose', /^each opponent discards a card and loses (\d+) life$/i, [], (z)=>{ for(const p of OPPS(z.st,z.s)){ loseL(z.st,p,+z.m[1]); if(z.st.P[p].hand.length) z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'hand',q:'',n:1,dest:'gy',desc:'Descarta una carta'}); } });
+  cx('tpdiscardlose', /^target player discards (\w+) cards? and loses (\d+) life$/i, [{k:'player'}], (z)=>{ const p = z.R[0] && z.R[0].p; if(p==null) return; loseL(z.st,p,+z.m[2]); if(z.st.P[p].hand.length) z.st.pend.push({id:pid(z.st),k:'pick',s:p,owner:p,zone:'hand',q:'',n:nOf(z.m[1]),dest:'gy',desc:'Descarta'}); });
+  /* ---- contadores ---- */
+  cx('evmanycnt', /^put that many ([+-]1\/[+-]1|\w+) counters on (this creature|~|it|that creature)$/i, [], (z)=>{ const n = (z.ctx.ev && z.ctx.ev.n) || 0; const C = /this creature|~/i.test(z.m[2]) ? z.src : ((z.ctx.ev && z.st.C[z.ctx.ev.c]) || z.LC || z.src); const k = z.m[1].toLowerCase(); if(C && C.zone==='bf' && n){ const a = cntMod(z.st,C,k,n); C.cnt[k] = (C.cnt[k]||0)+a; if(k==='+1/+1') counterTrig(z.st,C.ctl,k,a,C.id); inv(z.st); z.D(`${a} contador(es) ${k} en ${face(z.st,C).name}`); } });
+  cx('itscnt', /^put its counters on target creature you control$/i, [{k:'perm', q:'creature', ctl:'you'}], (z)=>{ const e = z.ctx.ev && z.ctx.ev.cnt; const C = z.C[0]; if(e && C){ for(const k in e) if(e[k]>0) C.cnt[k] = (C.cnt[k]||0)+e[k]; inv(z.st); } });
+  cx('poison', /^(that player|each opponent|target player|target opponent|defending player) gets? (a|an|one|two|three|\d+) (poison|rad) counters?$/i, (m)=>/^target/i.test(m[1]) ? [{k:'player', opp:/opponent/i.test(m[1])}] : [], (z)=>{ const n = nOf(z.m[2]); const w = z.m[1].toLowerCase(); const ev = z.ctx.ev||{}; const ps = w==='each opponent' ? OPPS(z.st,z.s) : /^target/.test(w) ? (z.R[0] && z.R[0].p!=null ? [z.R[0].p] : []) : w==='defending player' ? [z.src && z.src.atk ? z.src.atk.p : ev.p].filter(x=>x!=null) : [ev.p!=null ? ev.p : (ev.c && z.st.C[ev.c] ? z.st.C[ev.c].ctl : null)].filter(x=>x!=null); const k = z.m[3].toLowerCase(); for(const p of ps){ z.st.P[p][k] = (z.st.P[p][k]||0)+n; } z.D(`${n} contador(es) de ${k==='poison'?'veneno':'radiación'}`); });
+  cx('attcnt', /^put an? ([+-]1\/[+-]1|\w+) counter on (equipped|enchanted) creature$/i, [], (z)=>{ const C = z.src && z.src.att && z.st.C[z.src.att]; const k = z.m[1].toLowerCase(); if(C){ const a = cntMod(z.st,C,k,1); C.cnt[k] = (C.cnt[k]||0)+a; if(k==='+1/+1') counterTrig(z.st,C.ctl,k,a,C.id); inv(z.st); } });
+  cx('countermv', /^counter target spell with mana value (\d+|x)$/i, [{k:'spell', q:''}], (z)=>{ const r = z.R[0]; const o = r && z.st.stack.find(x=>x.sid===r.sid && x.k==='spell'); if(!o) return; const want = /x/i.test(z.m[1]) ? z.X : +z.m[1]; if(mvOf(face(z.st,z.st.C[o.card]))!==want) { z.D('El valor de maná no coincide'); return; } z.st.stack.splice(z.st.stack.indexOf(o),1); move(z.st,o.card,'gy'); z.D(`Contrarresta ${cn(z.st,o.card)}`); });
+  cx('counterev', /^counter that spell$/i, [], (z)=>{ const id = z.ctx.ev && z.ctx.ev.c; const o = z.st.stack.find(x=>x.k==='spell' && x.card===id); if(!o) return; z.st.stack.splice(z.st.stack.indexOf(o),1); move(z.st,o.card,'gy'); z.D(`Contrarresta ${cn(z.st,o.card)}`); });
+  cx('counterevunless', /^counter that spell(?: or ability)? unless its controller pays ((?:\{[^}]+\})+)$/i, [], (z)=>{ const id = z.ctx.ev && z.ctx.ev.c; const o = z.st.stack.find(x=>x.k==='spell' && x.card===id); if(!o) return; z.st.pend.push({id:pid(z.st),k:'maypay',s:o.s,inv:true,cost:z.m[1],rest:[{op:'cx',id:'counterspellid',tis:[],m:['',o.sid]}],desc:`¿Pagas ${z.m[1]} para que no se contrarreste ${cn(z.st,o.card)}?`}); });
+  CXR.counterspellid = (z)=>{ const o = z.st.stack.find(x=>x.sid===z.m[1]); if(!o) return; z.st.stack.splice(z.st.stack.indexOf(o),1); move(z.st,o.card,'gy'); z.D(`Contrarresta ${cn(z.st,o.card)}`); };
+  cx('upto', /^put up to (\w+) \+1\/\+1 counters on (this creature|~)$/i, [], (z)=>{ if(!z.src) return; const n = nOf(z.m[1]); z.st.pend.push({id:pid(z.st),k:'asknum',s:z.s,min:0,max:n,card:z.src.id,what:'cnt',desc:`¿Cuántos contadores +1/+1 (0-${n})?`}); });
 
-  function runPlan(st,s,pl,tg,ctx){
+  function runPlan(st,s,pl,tg,ctx){ if(!st._rpD) st._hl = []; st._rpD = (st._rpD||0)+1; try { return runPlan0(st,s,pl,tg,ctx); } finally { st._rpD--; } }
+  function runPlan0(st,s,pl,tg,ctx){
     const done = []; tg = Array.isArray(tg) ? tg : []; let tuck7 = false, XX2 = null, clashWon = null;
     ctx = ctx||{}; const X = ctx.x||0;
     if(ctx.ev && ctx.ev.c!=null){ tg = tg.slice(); tg.EV = {c:ctx.ev.c}; }
@@ -1997,7 +2049,7 @@ const E = (() => {
     const D = t => { done.push(t); log(st,s,'⚙ '+t); };
     const hurt = (ref,n) => {
       if(n<=0) return;
-      { const r0 = dmgMods(st,src,ref,n,false); n = r0.n; ref = r0.ref; if(n<=0) return; }
+      { const r0 = dmgMods(st,src,ref,n,false); n = r0.n; ref = r0.ref; if(n<=0) return; (st._hl = st._hl||[]).push({c:ref.c, p:ref.p, n}); }
       if(st.shield && st.shield.turn===st.turn && (ref.p===st.shield.s || (ref.c && st.C[ref.c] && st.C[ref.c].ctl===st.shield.s))) return;
       if(ref.p!=null){ const P = st.P[ref.p]; if(P.lost) return; if((P.protAll && s!==ref.p) || (P.protFrom||[]).includes(s)){ D(`${P.name} tiene protección: se previene el daño`); return; } if(src && hasKw(st,src,'infect')) P.poison += n; else P.life -= n; D(`${n} de daño a ${P.name}`); }
       else { const T = st.C[ref.c]; if(!T || T.zone!=='bf') return; const f = face(st,T);
@@ -2503,6 +2555,7 @@ const E = (() => {
       const S = e.src, inf = hasKw(st,S,'infect'), wit = hasKw(st,S,'wither');
       if(st.fogEx && st.fogEx.turn===st.turn && !isT(face(st,S),st.fogEx.q)) continue;
       if(st.fogOpp && st.fogOpp.turn===st.turn && S.ctl!==st.fogOpp.s) continue;
+      if(S.tmp && S.tmp.noCD) continue;
       { const r0 = dmgMods(st,S,e.to,e.n,true); e.n = r0.n; e.to = r0.ref; if(e.n<=0) continue; }
       if(e.to.c && protects(st,st.C[e.to.c],face(st,S))) continue;
       if(e.to.p!=null && S.tmp && S.tmp.sokrates){ const k = Math.floor(e.n/2); log(st,S.ctl,`⚙ Se previene el daño de ${face(st,S).name}: ${nm(st,S.ctl)} y ${nm(st,e.to.p)} roban ${k}`); if(k){ draw(st,S.ctl,k); draw(st,e.to.p,k); } continue; }
@@ -2986,7 +3039,7 @@ const E = (() => {
       if(p.yes==='shock'){ const cc = st.C[p.card]; if(yes){ st.P[a.s].life -= 2; log(st,a.s,`${nm(st,a.s)} paga 2 vidas: ${cn(st,p.card)} entra enderezada`); } else if(cc){ cc.tap = true; log(st,a.s,`${cn(st,p.card)} entra girada`); } return; }
       if(p.yes==='dakramill'){ if(yes){ for(const id of p.ids) if(st.C[id] && st.C[id].zone==='lib') move(st,id,'gy'); log(st,a.s,`${nm(st,a.s)} pone las cartas reveladas en los cementerios`); } else { for(const q of alive(st)) draw(st,q,1); log(st,a.s,'Cada jugador roba una carta'); } }
     } else if(p.k==='asknum'){
-      const v = Math.floor(+a.v); if(!(v>=p.min && v<=p.max)) return `Elige un número entre ${p.min} y ${p.max}`; st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} elige el número ${v}`); if(p.card){ const cc = st.C[p.card]; if(cc) cc.chosenNum = v; return; }
+      const v = Math.floor(+a.v); if(!(v>=p.min && v<=p.max)) return `Elige un número entre ${p.min} y ${p.max}`; st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} elige el número ${v}`); if(p.card){ const cc = st.C[p.card]; if(cc && p.what==='cnt'){ if(v>0){ const a2 = cntMod(st,cc,'+1/+1',v); cc.cnt['+1/+1'] = (cc.cnt['+1/+1']||0)+a2; counterTrig(st,cc.ctl,'+1/+1',a2,cc.id); inv(st); } return; } if(cc) cc.chosenNum = v; return; }
       const r2 = runPlan(st,p.cs,{steps:p.rest||[],needs:p.needs||[],manual:[]},p.tg,Object.assign({},p.ctx||{},{num:v})); if(st.lastRes && st.lastRes.done) st.lastRes.done = st.lastRes.done.concat(r2.done);
     } else if(p.k==='trigmodes'){
       if(p.generic){ const ix = Array.isArray(a.v) ? uniq(a.v.map(x=>+(x && x.i!=null ? x.i : x))).filter(x=>x>=0 && x<p.modes.length) : [];
@@ -4658,6 +4711,7 @@ const Game = {
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
              <li><b>Fichas:</b> criaturas (también giradas o «por cada…»), Tesoro, Comida, Pista, Sangre, fichas copia (eliges el permanente del campo) y poblar.</li>
              <li><b>Vidas, maná y otros:</b> ganar y perder vidas, añadir maná, tierras adicionales, monarca, emblemas y efectos retrasados («al final del turno, sacrifícala»).</li>
+             <li><b>Daño, vida y contadores con fórmula:</b> daño a grupos («a cada criatura sin vuelo y a cada jugador», «a cada oponente», «a ti», «a ese jugador»…), «prevén los próximos N de daño» (escudo que se consume), «el daño no se puede prevenir este turno», «gana vida igual al daño hecho», «su controlador pierde N», «pierde la mitad de su vida», veneno y radiación, «pon tantos contadores», contrarrestar por valor de maná o salvo que pague, y más.</li>
              <li><b>Más estáticas:</b> evasiones y límites de bloqueo («no puede ser bloqueada por criaturas con fuerza 2 o menos / por más de una / salvo por tres o más / por artefactos…», «no puede bloquear criaturas con fuerza 2 o más», «no puede atacar sola», «solo ataca si el defensor controla una Isla»), «+1/+1 por cada X» (artefactos, Auras o Equipos anexados, contadores, cartas en mano o cementerio), muchas más condiciones «mientras…», lanzar con destello, lanzar/jugar desde el cementerio o la cima de la biblioteca (👁 te muestra la carta de encima cuando puedes verla).</li>
              <li><b>Energía, monedas y dados:</b> la energía (⚡ junto a tu vida) se gana y se paga sola en costes «Paga {E}{E}:» y en «puedes pagar {E}…»; «lanza una moneda» resuelve lo de ganar/perder; «tira un d20/d6…» resuelve la fila de la tabla que salga. También «puedes pagar {X}. Si lo haces…» como pregunta y regenerar.</li>
              <li><b>Preparar:</b> las criaturas con hechizo preparado (Harmonized Trio, Grave Researcher, Scheming Silvertongue, Joined Researchers…) quedan preparadas al cumplir su condición o al entrar «preparadas» (insignia 📖). Desde la criatura pulsas «Lanzar copia de…» y deja de estar preparada; la mitad de hechizo no se puede lanzar desde la mano.</li>
