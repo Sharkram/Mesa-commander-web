@@ -2548,6 +2548,58 @@ const E = (() => {
   cx('skipnext', /^you skip your next turn$/i, [], (z)=>{ z.st.P[z.s].skipT = (z.st.P[z.s].skipT||0)+1; z.D('Te saltarás tu próximo turno'); });
 
   cx('incubatex', /^incubate x, where x is the number of (?:creatures|permanents|nonland permanents) (?:exiled|destroyed) this way$/i, [], (z)=>{ const n = z.st._killedN||0; const ids = mkTok(z.st,z.s,{name:'Incubator', type:'Token Artifact — Incubator', text:'{2}: Transform this artifact.', back:{name:'Phyrexian Token', type:'Token Artifact Creature — Phyrexian', pow:'0', tou:'0', colors:[], text:''}},1,false); for(const id of ids) addCntRaw(z.st,z.st.C[id],n); z.D(`Incuba ${n}`); });
+  /* ---- lote 48: mazmorras e iniciativa ---- */
+  const DUNGEONS = {
+    'Lost Mine of Phandelver': [ ['Cave Entrance','scry1',[1,2]], ['Goblin Lair','goblin',[3,4]], ['Mine Tunnels','treasure',[4,5]], ['Storeroom','cnt1',[6]], ['Dark Pool','drain1',[6]], ['Fungi Cavern','minus4',[6]], ['Temple of Dumathoin','draw1',[]] ],
+    'Dungeon of the Mad Mage': [ ['Yawning Portal','gain1',[1]], ['Dungeon Level','scry1',[2,3]], ['Goblin Bazaar','treasure',[4]], ['Twisted Caverns','noatk',[4]], ['Lost Level','scry2',[5,6]], ['Runestone Caverns','exile2play',[7]], ["Muiral's Graveyard",'skel2',[7]], ['Deep Mines','scry3',[8]], ["Mad Wizard's Lair",'draw3free',[]] ],
+    'Tomb of Annihilation': [ ['Trapped Entry','eachlose1',[1,2]], ['Veils of Fear','veils',[3]], ['Oubliette','oubliette',[4]], ['Sandfall Cell','sandfall',[4]], ['Cradle of the Death God','godhorror',[]] ],
+    'Undercity': [ ['Secret Entrance','basicland',[1,2]], ['Forge','cnt2',[3,4]], ['Lost Well','scry2',[4,5]], ['Trap!','lose5',[6]], ['Arena','goad',[6,7]], ['Stash','treasure',[7]], ['Archives','draw1',[8]], ['Catacombs','skel41',[8]], ['Throne of the Dead Three','throne',[]] ]
+  };
+  const DGDESC = {scry1:'adivina 1', scry2:'adivina 2', scry3:'adivina 3', goblin:'ficha de Trasgo 1/1', treasure:'un Tesoro', cnt1:'+1/+1 a una criatura', cnt2:'dos +1/+1 a una criatura', drain1:'rivales −1, tú +1', minus4:'una criatura −4/−0', draw1:'roba 1', gain1:'ganas 1 vida', noatk:'una criatura no puede atacar', exile2play:'exilia 2 y puedes jugarlas', skel2:'dos Esqueletos 1/1', draw3free:'roba 3 y lanza una gratis', eachlose1:'cada jugador pierde 1', veils:'cada jugador descarta o pierde 2', oubliette:'descarta y sacrifica artefacto, criatura y tierra', sandfall:'cada jugador sacrifica o pierde 2', godhorror:'Horror Dios 4/4 con toque mortal', basicland:'busca una tierra básica', lose5:'un jugador pierde 5', goad:'provoca a una criatura', skel41:'Esqueleto 4/1 con amenaza', throne:'criatura de las 10 de arriba con tres +1/+1'};
+  const dgEnter = (st,s,dn,ri) => { const P = st.P[s]; P.dg = {d:dn, r:ri}; const room = DUNGEONS[dn][ri]; log(st,s,`🏰 ${nm(st,s)} entra en ${room[0]} (${dn})`); st.tq.push({s, src:null, name:`${dn}: ${room[0]} (${DGDESC[room[1]]||''})`, text:`Dungeon room ${room[1]}.`}); if(!room[2].length){ (P.dgDone = P.dgDone||[]).push(dn); P.dg = null; log(st,s,`🏁 ${nm(st,s)} completa ${dn}`); } };
+  const venture = (st,s,under) => { const P = st.P[s];
+    if(P.dg){ const nx = DUNGEONS[P.dg.d][P.dg.r][2]; if(nx.length===1) return dgEnter(st,s,P.dg.d,nx[0]); st.pend.push({id:pid(st),k:'asktype',s,opts:nx.map(i=>DUNGEONS[P.dg.d][i][0]),what:'dgroom',desc:'¿A qué sala vas?'}); return; }
+    if(under) return dgEnter(st,s,'Undercity',0);
+    st.pend.push({id:pid(st),k:'asktype',s,opts:['Lost Mine of Phandelver','Dungeon of the Mad Mage','Tomb of Annihilation'],what:'dungeon',desc:'Elige mazmorra'}); };
+  const takeInit = (st,s) => { if(st.P[s] && st.P[s].lost) return; const had = st.initiative; st.initiative = s; log(st,s,`👑 ${nm(st,s)} toma la iniciativa`); venture(st,s,true); };
+  cx('venture', /^venture into the dungeon$/i, [], (z)=>{ venture(z.st,z.s,false); });
+  cx('venturemany', /^venture into the dungeon (two|three|\w+) times$/i, [], (z)=>{ for(let i=0;i<nOf(z.m[1]);i++) venture(z.st,z.s,false); });
+  cx('initiative', /^you take the initiative$/i, [], (z)=>{ takeInit(z.st,z.s); });
+  cx('ventureunder', /^venture into undercity$/i, [], (z)=>{ venture(z.st,z.s,true); });
+  const pickCre = (st,s,desc,restId,m,own) => { const L = own ? crs(st,s) : crs(st,null); if(!L.length) return; st.pend.push({id:pid(st),k:'pick',s,owner:s,zone:'bf',only:L,q:'',n:1,dest:'keep',desc,rest:[{op:'cx', id:restId, tis:[], m:m||['']}]}); };
+  CXR.dgcnt = (z)=>{ const C = z.st.C[(z.ctx.picked||[])[0]]; if(C) addCnt(z.st,C,+z.m[1]); };
+  CXR.dgminus4 = (z)=>{ const C = z.st.C[(z.ctx.picked||[])[0]]; if(C){ C.untilNext = {by:z.s, p:-4}; C.tmp.p -= 4; inv(z.st); } };
+  CXR.dgnoatk = (z)=>{ const C = z.st.C[(z.ctx.picked||[])[0]]; if(C){ C.detain = {by:z.s, t:z.st.turn, atkOnly:true}; } };
+  CXR.dggoad = (z)=>{ const C = z.st.C[(z.ctx.picked||[])[0]]; if(C){ C.goad = {by:z.s, turn:z.st.turn}; z.D(`${face(z.st,C).name} queda provocada`); } };
+  cx('dgroom', /^dungeon room (\w+)$/i, [], (z)=>{ const st = z.st, s = z.s; const k = z.m[1];
+    const tok = (d,n,t) => makeTokens(st,s,d,n||1,!!t);
+    switch(k){
+      case 'scry1': return [{op:'scry', n:'1'}]; case 'scry2': return [{op:'scry', n:'2'}]; case 'scry3': return [{op:'scry', n:'3'}];
+      case 'goblin': tok(TK('Goblin','Goblin',1,1,['R'])); break;
+      case 'treasure': tok(TOKDEF.treasure); break;
+      case 'cnt1': pickCre(st,s,'Contador +1/+1 sobre la criatura objetivo','dgcnt',['','1']); break;
+      case 'cnt2': pickCre(st,s,'Dos contadores +1/+1 sobre la criatura objetivo','dgcnt',['','2']); break;
+      case 'drain1': for(const p of OPPS(st,s)) loseL(st,p,1); gainL(st,s,1); break;
+      case 'minus4': pickCre(st,s,'La criatura objetivo obtiene -4/-0','dgminus4'); break;
+      case 'draw1': draw(st,s,1); break;
+      case 'gain1': gainL(st,s,1); break;
+      case 'noatk': pickCre(st,s,'La criatura objetivo no puede atacar hasta tu próximo turno','dgnoatk'); break;
+      case 'exile2play': { const P = st.P[s]; for(let i=0;i<2 && P.lib.length;i++){ const id = P.lib[0]; move(st,id,'ex'); st.C[id].playT = st.turn; } z.D('Exilia 2: puedes jugarlas este turno'); break; }
+      case 'skel2': tok(TK('Skeleton','Skeleton',1,1,['B']),2); break;
+      case 'draw3free': { const P = st.P[s]; const n0 = P.hand.length; draw(st,s,3); const L = P.hand.slice(n0).filter(id=>!isT(face(st,st.C[id]),'land')); z.D('Roba 3 y las revela'); if(L.length) st.pend.push({id:pid(st),k:'pick',s,owner:s,zone:'hand',only:L,q:'',n:1,up:true,dest:'keep',desc:'Elige una para lanzarla gratis',rest:[{op:'cx', id:'greatness2', tis:[], m:['']}]}); break; }
+      case 'eachlose1': for(const p of alive(st)) loseL(st,p,1); break;
+      case 'veils': for(const p of alive(st)) st.pend.push({id:pid(st),k:'yesno',s:p,yes:'veils',desc:'Velos del miedo: ¿descartas una carta? (si no, pierdes 2 vidas)'}); break;
+      case 'oubliette': { askDisc(st,s,1); for(const q of ['artifact','creature','land']){ const L = perms(st,s,q); if(L.length) st.pend.push({id:pid(st),k:'pick',s,owner:s,zone:'bf',only:L,q:'',n:1,dest:'gy',desc:`Sacrifica un ${({artifact:'artefacto',creature:'criatura',land:'tierra'})[q]}`}); } break; }
+      case 'sandfall': for(const p of alive(st)) st.pend.push({id:pid(st),k:'yesno',s:p,yes:'sandfall',desc:'Celda de arena: ¿sacrificas un artefacto, una criatura o una tierra? (si no, pierdes 2 vidas)'}); break;
+      case 'godhorror': tok(TK('God Horror','God Horror',4,4,['B'],'Deathtouch')); break;
+      case 'basicland': st.pend.push({id:pid(st),k:'pick',s,owner:s,zone:'lib',q:'basic land',n:1,up:true,dest:'hand',desc:'Busca una tierra básica'}); break;
+      case 'lose5': { const o = OPPS(st,s); if(o.length===1) loseL(st,o[0],5); else st.pend.push({id:pid(st),k:'asktype',s,opts:o.map(p=>nm(st,p)),what:'lose5',desc:'¿Qué jugador pierde 5 vidas?'}); break; }
+      case 'goad': { const L = OPPS(st,s).flatMap(p=>crs(st,p)); if(L.length) st.pend.push({id:pid(st),k:'pick',s,owner:s,zone:'bf',only:L,q:'',n:1,dest:'keep',desc:'Provoca a una criatura',rest:[{op:'cx', id:'dggoad', tis:[], m:['']}]}); break; }
+      case 'skel41': tok(TK('Skeleton','Skeleton',4,1,['B'],'Menace')); break;
+      case 'throne': { const P = st.P[s]; const top = P.lib.slice(0,10); const L = top.filter(id=>isT(face(st,st.C[id]),'creature')); if(L.length) st.pend.push({id:pid(st),k:'pick',s,owner:s,zone:'lib',only:L,q:'',n:1,dest:'bf',desc:'Trono de los Tres Muertos: elige una criatura (entra con tres +1/+1 y antimaleficio)',rest:[{op:'cx', id:'throne2', tis:[], m:['']}]}); else shuffle(P.lib, rng(st.seq+':th')); break; }
+    } });
+  CXR.throne2 = (z)=>{ const C = z.st.C[(z.ctx.picked||[])[0]]; if(C){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+3; C.tmp.kw.push('hexproof'); inv(z.st); } shuffle(z.st.P[z.s].lib, rng(z.st.seq+':th2')); };
+  cx('completeddg', /^if you've completed a dungeon, (.+)$/i, [], (z)=>{ if(!(z.st.P[z.s].dgDone||[]).length){ z.D('No has completado ninguna mazmorra'); return; } return planOf(z.m[1]+'.',{name:z.src?face(z.st,z.src).name:''}).steps; });
 
   function runPlan(st,s,pl,tg,ctx){ if(!st._rpD) st._hl = []; st._rpD = (st._rpD||0)+1; try { return runPlan0(st,s,pl,tg,ctx); } finally { st._rpD--; } }
   function runPlan0(st,s,pl,tg,ctx){
@@ -2898,7 +2950,7 @@ const E = (() => {
         for(const gid of st.bf){ const gc = st.C[gid]; if(gc.goad && gc.goad.by===A) gc.goad = null; }
         for(const id of st.bf){ const c = st.C[id]; if(c.ctl===A){ if(!c.noUntap && !c.noUntapOnce && !selfLine(face(st,c),"doesn't untap during your untap step\\.?$")) c.tap = false; c.noUntapOnce = false; c.lu = false; } }
         return enterStep(st,'upkeep');
-      case 'upkeep': if(st.upkeepToks && st.upkeepToks.length){ const due = st.upkeepToks.filter(u=>u.turn<st.turn); st.upkeepToks = st.upkeepToks.filter(u=>u.turn>=st.turn); for(const u of due){ makeTokens(st,u.s,u.def,u.n,false); log(st,u.s,`⚙ Crea ${u.n} ficha(s) de ${u.def.name}`); } } phaseTrig(st,'upkeep'); if(st.drawLater && st.drawLater.length){ const due = st.drawLater.filter(d=>d.turn<st.turn); st.drawLater = st.drawLater.filter(d=>d.turn>=st.turn); for(const d of due) if(!st.P[d.p].lost){ draw(st,d.p,d.n); log(st,d.p,`⚙ ${nm(st,d.p)} roba ${d.n} (efecto retrasado)`); } } break;
+      case 'upkeep': if(st.initiative===st.active && st.P[st.active] && !st.P[st.active].lost) venture(st,st.active,true); if(st.upkeepToks && st.upkeepToks.length){ const due = st.upkeepToks.filter(u=>u.turn<st.turn); st.upkeepToks = st.upkeepToks.filter(u=>u.turn>=st.turn); for(const u of due){ makeTokens(st,u.s,u.def,u.n,false); log(st,u.s,`⚙ Crea ${u.n} ficha(s) de ${u.def.name}`); } } phaseTrig(st,'upkeep'); if(st.drawLater && st.drawLater.length){ const due = st.drawLater.filter(d=>d.turn<st.turn); st.drawLater = st.drawLater.filter(d=>d.turn>=st.turn); for(const d of due) if(!st.P[d.p].lost){ draw(st,d.p,d.n); log(st,d.p,`⚙ ${nm(st,d.p)} roba ${d.n} (efecto retrasado)`); } } break;
       case 'draw': draw(st,A,1); phaseTrig(st,'draw'); break;
       case 'main1': phaseTrig(st,'main1'); break;
       case 'bcombat': st.combat = {}; if(st.retCombat && st.retCombat.length){ for(const id of st.retCombat){ const c = st.C[id]; if(c && c.zone==='ex'){ move(st,id,'bf',{ctl:c.own}); if(c.zone==='bf') c.tmp.kw.push('haste'); } } st.retCombat = []; } phaseTrig(st,'combat'); break;
@@ -2988,6 +3040,7 @@ const E = (() => {
     st.passed = st.passed.filter(x=>x!==s);
     inv(st);
     if(st.monarch===s) st.monarch = st.active!==s ? st.active : nextAlive(st,s);
+    if(st.initiative===s) st.initiative = st.active!==s ? st.active : nextAlive(st,s);
     const al = alive(st);
     if(al.length===1){ st.winner = al[0]; log(st,al[0],`🏆 ${nm(st,al[0])} gana la partida`); return; }
     if(al.length===0){ st.winner = -1; log(st,null,'Empate'); return; }
@@ -3037,7 +3090,7 @@ const E = (() => {
     if(!t) for(const id of st.bf){ const o = st.C[id]; if(o.fd) continue; const tx = face(st,o).text||''; if(/Each creature you control assigns combat damage equal to its toughness rather than its power/i.test(tx) && o.ctl===c.ctl){ t = true; break; } if(/Each creature assigns combat damage equal to its toughness rather than its power/i.test(tx)){ t = true; break; } }
     return t ? tough(st,c) : power(st,c);
   }
-  function combatDamage(st,first){
+  function combatDamage(st,first){ st._initTook = false;
     if(st.fog===st.turn){ log(st,st.active,'⚙ Daño de combate prevenido'); return; }
     const ev = [];
     const part = c => first ? (hasKw(st,c,'first strike')||hasKw(st,c,'double strike')) : (hasKw(st,c,'double strike') || !c.fsd);
@@ -3079,7 +3132,7 @@ const E = (() => {
       if(st.shield && st.shield.turn===st.turn && (e.to.p===st.shield.s || (e.to.c && st.C[e.to.c] && st.C[e.to.c].ctl===st.shield.s))) continue;
       if(e.to.p!=null){
         const P = st.P[e.to.p]; if(P.lost) continue;
-        if(inf) P.poison += e.n; else P.life -= e.n; st.dmgT = (st.dmgT && st.dmgT.t===st.turn) ? st.dmgT : {t:st.turn, p:{}}; st.dmgT.p[e.to.p] = (st.dmgT.p[e.to.p]||0)+e.n; S.hitP = (S.hitP && S.hitP.t===st.turn) ? S.hitP : {t:st.turn, p:[]}; if(!S.hitP.p.includes(e.to.p)) S.hitP.p.push(e.to.p);
+        if(inf) P.poison += e.n; else P.life -= e.n; if(st.initiative===e.to.p && S.ctl!==e.to.p && e.n>0 && !st._initTook){ st._initTook = true; takeInit(st,S.ctl); } st.dmgT = (st.dmgT && st.dmgT.t===st.turn) ? st.dmgT : {t:st.turn, p:{}}; st.dmgT.p[e.to.p] = (st.dmgT.p[e.to.p]||0)+e.n; S.hitP = (S.hitP && S.hitP.t===st.turn) ? S.hitP : {t:st.turn, p:[]}; if(!S.hitP.p.includes(e.to.p)) S.hitP.p.push(e.to.p);
         if(S.cmd) P.cd[S.id] = (P.cd[S.id]||0) + e.n;
         log(st,S.ctl,`${face(st,S).name} hace ${e.n} de daño de combate a ${P.name}${inf?' (infectar)':''}`);
         hitPlayers.push([S,e.to.p,e.n]);
@@ -3547,6 +3600,9 @@ const E = (() => {
       const v = String(a.v||'').trim(); if(!v || v.length>30) return 'Elige un tipo de criatura';
       st.pend.splice(i,1); log(st,a.s,`${nm(st,a.s)} elige el tipo: ${v}`);
       if(p.what==='cnt'){ const cc = st.C[p.card2]; if(cc && cc.zone==='bf'){ if(v==='+1/+1'){ const k = cntMod(st,cc,'+1/+1',1); cc.cnt['+1/+1'] = (cc.cnt['+1/+1']||0)+k; } else cc.cnt[v] = (cc.cnt[v]||0)+1; inv(st); } return; }
+      if(p.what==='dungeon'){ if(DUNGEONS[v]) dgEnter(st,a.s,v,0); return; }
+      if(p.what==='dgroom'){ const P0 = st.P[a.s]; if(P0.dg){ const i = DUNGEONS[P0.dg.d].findIndex(r=>r[0]===v); if(i>=0) dgEnter(st,a.s,P0.dg.d,i); } return; }
+      if(p.what==='lose5'){ const q = alive(st).find(x=>nm(st,x)===v); if(q!=null){ st.P[q].life -= 5; log(st,q,`${nm(st,q)} pierde 5 vidas`); } return; }
       if(p.what==='landtype'){ const cc = st.C[p.card2]; if(cc){ cc.tmp.landType = v; log(st,a.s,`${face(st,cc).name} es ${v} hasta el final del turno`); } return; }
       if(p.what==='mana'){ if(['W','U','B','R','G'].includes(v)){ st.P[a.s].pool[v] = (st.P[a.s].pool[v]||0)+1; log(st,a.s,`${nm(st,a.s)} añade {${v}}`); } return; }
       if(p.what==='tok'){ makeTokens(st,a.s,TOKDEF[v.toLowerCase()]||TOKDEF.treasure,1,false); return; }
@@ -3566,6 +3622,8 @@ const E = (() => {
       const r2 = runPlan(st,a.s,{steps:p.rest||[],needs:p.needs||[],manual:[]},p.tg,p.ctx||{}); if(st.lastRes && st.lastRes.done) st.lastRes.done = st.lastRes.done.concat(r2.done);
     } else if(p.k==='yesno'){
       st.pend.splice(i,1); const yes = a.v==='yes';
+      if(p.yes==='veils'){ if(yes && st.P[a.s].hand.length) st.pend.unshift({id:pid(st),k:'pick',s:a.s,owner:a.s,zone:'hand',q:'',n:1,dest:'gy',desc:'Descarta una carta'}); else { st.P[a.s].life -= 2; log(st,a.s,`${nm(st,a.s)} pierde 2 vidas`); } return; }
+      if(p.yes==='sandfall'){ const L = st.bf.filter(id=>{ const c0 = st.C[id]; const f0 = face(st,c0); return c0.ctl===a.s && (isT(f0,'artifact')||isT(f0,'creature')||isT(f0,'land')); }); if(yes && L.length) st.pend.unshift({id:pid(st),k:'pick',s:a.s,owner:a.s,zone:'bf',only:L,q:'',n:1,dest:'gy',desc:'Sacrifica un artefacto, una criatura o una tierra'}); else { st.P[a.s].life -= 2; log(st,a.s,`${nm(st,a.s)} pierde 2 vidas`); } return; }
       if(p.yes==='learn'){ if(yes && st.P[a.s].hand.length) st.pend.unshift({id:pid(st),k:'pick',s:a.s,owner:a.s,zone:'hand',q:'',n:1,dest:'gy',desc:'Descarta una carta (luego robas)',rest:[{op:'cx', id:'drawpicked', tis:[], m:['','0']}]}); return; }
       if(p.yes==='pile'){ const [keep,toss] = yes ? [p.a,p.b] : [p.b,p.a]; for(const id of keep) move(st,id,'hand'); for(const id of toss) move(st,id,'gy'); log(st,a.s,`${nm(st,a.s)} se queda el montón ${yes?'A':'B'}`); return; }
       if(p.yes==='baba'){ if(yes){ for(const q of alive(st)) if(q!==a.s) st.P[q].life -= 3; st.P[a.s].life += 3; draw(st,a.s,3); log(st,a.s,`${nm(st,a.s)}: rivales −3, +3 vidas y roba 3`); } return; }
@@ -3731,7 +3789,7 @@ const E = (() => {
   }
   function tryApply(st,a){ const c = structuredClone(st); return apply(c,a); }
 
-  return {topVisible,zonePerm,victimOf,ctrlBy,mcActive,staticOK,parseStatic,costDelta,costReqs,costCands,qual,protOf,kickerOf,giftOf,planOf,needsOf,modesOf,pickCands,legalTargets,SPEC_ES,STEPS,STEP_ES,ZN,KW,MANA,create,apply,tryApply,face,power,tough,kwList,hasKw,sick,abilities,parseCost,costStr,parseAdd,isT,isPerm,trigLines,alive,nextAlive,cmdCI,sorcerySpeed,rng,shuffle,hash};
+  return {topVisible,zonePerm,victimOf,ctrlBy,mcActive,staticOK,parseStatic,costDelta,costReqs,costCands,qual,protOf,kickerOf,giftOf,planOf,needsOf,modesOf,pickCands,legalTargets,SPEC_ES,STEPS,STEP_ES,ZN,KW,MANA,create,apply,tryApply,face,power,tough,kwList,hasKw,sick,abilities,parseCost,costStr,parseAdd,isT,isPerm,trigLines,alive,nextAlive,cmdCI,sorcerySpeed,rng,shuffle,hash, dungeonRoom:(dg)=>{ try{ return DUNGEONS[dg.d][dg.r][0]; }catch(e){ return ''; } }};
 })();
 
 
@@ -4784,7 +4842,7 @@ const Game = {
       <div class="ph"><button class="stat" data-player="${s}" style="font-size:14px">${p.lost?'☠ ':''}<span class="nm">${h(p.name)}</span></button>
         <button class="life" data-player="${s}" style="background:none;border:0">${p.life}</button>
         ${p.poison?`<span class="stat">☣ ${p.poison}</span>`:''}${cdmg.join('')}${pc}
-        ${st.monarch===s?'<span class="stat">👑</span>':''}${p.ring?`<span class="stat" title="Nivel del Anillo">💍 ${p.ring}</span>`:''}${p.energy?`<span class="stat" title="Energía">⚡ ${p.energy}</span>`:''}${(s===Net.seat && p.lib[0] && E.topVisible(st,s)) ? `<span class="stat" data-cid="${p.lib[0]}" title="Carta de encima de tu biblioteca">👁 ${h(E.face(st,st.C[p.lib[0]]).name)}</span>` : ''}
+        ${st.monarch===s?'<span class="stat">👑</span>':''}${st.initiative===s?'<span class="stat" title="Tiene la iniciativa">🗡️ Iniciativa</span>':''}${p.dg?`<span class="stat" title="${h(p.dg.d)}">🏰 ${h(E.dungeonRoom(p.dg))}</span>`:''}${(p.dgDone||[]).length?`<span class="stat" title="Mazmorras completadas">🏁 ${p.dgDone.length}</span>`:''}${p.ring?`<span class="stat" title="Nivel del Anillo">💍 ${p.ring}</span>`:''}${p.energy?`<span class="stat" title="Energía">⚡ ${p.energy}</span>`:''}${(s===Net.seat && p.lib[0] && E.topVisible(st,s)) ? `<span class="stat" data-cid="${p.lib[0]}" title="Carta de encima de tu biblioteca">👁 ${h(E.face(st,st.C[p.lib[0]]).name)}</span>` : ''}
         <span class="grow"></span>
         ${s!==me?`<span class="back" style="--cw:26px;border-width:2px;background:${backCSS(lk.sleeve)}" title="Cartas en la mano"><b style="font-size:11px">✋${p.hand.length}</b></span>`:''}
         <button class="back" data-zone="lib" data-seat="${s}" aria-label="Biblioteca de ${h(p.name)}" style="--cw:26px;border-width:2px;background:${backCSS(lk.sleeve)}"><b style="font-size:11px">${p.lib.length}</b></button>
@@ -5291,6 +5349,7 @@ const Game = {
              <li><b>Reglas:</b> combate con volar, alcance, arrollar, toque mortal, vínculo vital, dañar primero y dos veces, vigilancia, prisa, amenaza, defensor e infectar; indestructible, antimaleficio, velo y custodia; daño de comandante y veneno.</li>
              <li><b>Eliminación:</b> destruir, exiliar o devolver a la mano (un objetivo o «todas las…»), contrarrestar, daño a un objetivo, a cada oponente o a todas las criaturas, pelear y morder, robar el control, niebla.</li>
              <li><b>Cartas y biblioteca:</b> robar, descartar la mano (Windfall), moler y moler hasta tierra, adivinar y vigilar, mirar y reordenar, explorar, descubrir, tutores, buscar tierras básicas, barajar en la biblioteca.</li>
+             <li><b>Mazmorras e iniciativa:</b> «aventúrate en la mazmorra» te deja elegir mazmorra (Lost Mine of Phandelver, Dungeon of the Mad Mage, Tomb of Annihilation) y sala en cada cruce, y resuelve cada sala sola. «Tomas la iniciativa» te mete en la Ciudad Subterránea; al comienzo de tu mantenimiento avanzas, y quien te haga daño de combate te la quita. En tu mesa verás 🗡️ Iniciativa, 🏰 la sala actual y 🏁 las mazmorras completadas.</li>
              <li><b>Ver una carta en grande:</b> mantén pulsada cualquier carta (o clic derecho en el ordenador), también durante el mulligan. En la ficha de una carta, toca la carta grande. Toca otra vez o pulsa Esc para cerrar.</li>
              <li><b>Cementerio:</b> reanimar, recuperar a la mano, Living Death y regresos en masa.</li>
              <li><b>Criaturas y contadores:</b> contadores +1/+1, −1/−1 y otros, proliferar, duplicar contadores, +N/+N y habilidades hasta final de turno, girar y enderezar, atacar con defensor.</li>
