@@ -986,7 +986,7 @@ const E = (() => {
     }
     if(spec.k==='player' || spec.k==='any') for(const p of alive(st)) if(!(spec.opp && p===s)) out.push({p});
     if(spec.k==='gy') for(const p of (spec.opp ? alive(st).filter(x=>x!==s) : spec.any ? alive(st) : [s])) for(const id of st.P[p].gy) if(String(spec.q||'').split(/,? or /).map(x=>x.trim()).filter(Boolean).reduce((o,x,i)=>o||qual(st,st.C[id],x), !String(spec.q||'').trim())) out.push({c:id});
-    if(spec.k==='spell') for(const o of st.stack) if(o.k==='spell' && (!spec.q || spec.q.split(/ or /).some(q=>qual(st,st.C[o.card],q))) && (!spec.perm || isPerm(face(st,st.C[o.card]))) && (spec.ctl!=='you' || o.s===s)) out.push({sid:o.sid});
+    if(spec.k==='spell') for(const o of st.stack) if(o.k==='spell' && (!spec.q || spec.q.split(/,? or |, /).map(q=>q.trim()).filter(Boolean).some(q=>qual(st,st.C[o.card],q))) && (!spec.perm || isPerm(face(st,st.C[o.card]))) && (spec.ctl!=='you' || o.s===s)) out.push({sid:o.sid});
     if(spec.k==='ability') for(const o of st.stack) if(o.k!=='spell' && (spec.ctl!=='you' || o.s===s)) out.push({sid:o.sid});
     return out;
   }
@@ -5432,7 +5432,7 @@ document.addEventListener('click',e=>{
   }
   const so = e.target.closest('[data-sid]');
   if(so){ const o = st.stack.find(x=>x.sid===so.dataset.sid); if(!o) return;
-    Sheet.open(()=>`<div class="hd"><h3>${h(o.k==='spell'?Game.face(o.card).name:o.name)}</h3><button class="btn sm" data-close>✕</button></div>${o.k==='spell'?cardHTML(Game.face(o.card),{cls:'big'}):`<p>${h(o.text)}</p>`}<p class="small mute">Controla: ${h(st.P[o.s].name)}${o.tgt?` · objetivo: ${h(Game.face(o.tgt).name)}`:''}${o.x?` · X=${o.x}`:''}</p><div class="acts"><button class="btn" data-a="rm">${o.k==='spell'?'Contrarrestar (al cementerio)':'Retirar de la pila (contrarrestada o no aplica)'}</button>${o.k==='spell'?'<button class="btn" data-a="rmex">Contrarrestar y exiliar</button>':''}</div>`,
+    Sheet.open(()=>`<div class="hd"><h3>${h(o.k==='spell'?Game.face(o.card).name:o.name)}</h3><button class="btn sm" data-close>✕</button></div>${o.k==='spell'?cardHTML(Game.face(o.card),{cls:'big'}):`<p>${h(o.text)}</p>`}<p class="small mute">Controla: ${h(st.P[o.s].name)}${o.tgt?` · objetivo: ${h(Game.face(o.tgt).name)}`:''}${o.x?` · X=${o.x}`:''}</p>${o.k!=='spell' && o.s===Game.me() ? '<div class="acts"><button class="btn" data-a="rm">Retirar de la pila (no aplica)</button></div>' : '<p class="small mute">Para contrarrestarlo tienes que lanzar un contrahechizo y elegirlo como objetivo.</p>'}`,
       {act:a=>{ if(Game.send({k:'rmstack',sid:o.sid,to:a==='rmex'?'ex':'gy'})) Sheet.close(); }});
     return; }
   const pl = e.target.closest('[data-player]'); if(pl){ Game.playerSheet(+pl.dataset.player); return; }
