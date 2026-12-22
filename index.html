@@ -268,7 +268,7 @@ const E = (() => {
   const lines = f => (f.text||'').split('\n').map(clean).filter(Boolean);
   function selfRe(f){
     const n = esc(f.name||'~'), sh = esc((f.name||'~').split(',')[0]);
-    return `(?:this (?:creature|permanent|artifact|enchantment|land|planeswalker|vehicle|equipment|aura|battle|card|spacecraft)|${n}|${sh}|~)`;
+    return `(?:this (?:creature|permanent|artifact|enchantment|land|planeswalker|vehicle|equipment|aura|battle|card|spacecraft|class|saga|case|room|siege|role|food|clue|treasure|token|attraction|contraption|kindred)|${n}|${sh}|~)`;
   }
   function kwParse(s){
     return s.toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/).map(x=>x.trim()).filter(x=>KW.includes(x));
@@ -1009,7 +1009,7 @@ const E = (() => {
     const P = v => /^x$/i.test(v) ? String(x||0) : v;
     return {tapped, def:{name:sub.join(' ')||'Ficha', type:['Token',...sup,'Creature'].join(' ')+(sub.length?' — '+sub.join(' '):''), pow:P(pt[1]), tou:P(pt[2]), colors, kw:kws.map(cap), text:withKw?cap(withKw.replace(/\.$/,'')):''}};
   }
-  function makeTokens(st,s,d,n,tapped){ const n0 = st.nid; const r = makeTokens0(st,s,d,n,tapped); const ids = []; for(let k=n0+1;k<=st.nid;k++){ const c = st.C['t'+k]; if(c && c.zone==='bf') ids.push(c.id); } st._lastToks = ids; return r; }
+  function makeTokens(st,s,d,n,tapped){ const n0 = st.nid; const r = makeTokens0(st,s,d,n,tapped); const ids = []; for(let k=n0+1;k<=st.nid;k++){ const c = st.C['t'+k]; if(c && c.zone==='bf') ids.push(c.id); } st._lastToks = ids; st._lastToksR = st._resN||0; return r; }
   function makeTokens0(st,s,d,n,tapped){
     { const k = st.bf.filter(id=>{ const o = st.C[id]; return o.ctl===s && !o.fd && lines(face(st,o)).some(L=>/^If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead\.?$/i.test(L)); }).length; if(k) n = n * Math.pow(2,k); }
     const def = {name:String(d.name||'Ficha').slice(0,60), type:String(d.type||'Token Creature').slice(0,80), pow:d.pow!=null?String(d.pow):'', tou:d.tou!=null?String(d.tou):'', text:String(d.text||'').slice(0,500), colors:Array.isArray(d.colors)?d.colors.filter(x=>MANA.includes(x)):[], ci:[], kw:Array.isArray(d.kw)?d.kw.map(String):[], cost:'', token:true};
@@ -1925,7 +1925,6 @@ const E = (() => {
   cx('rohirrim', /^put that card onto the battlefield attached to that creature, then put the rest on the bottom of your library in a random order$/i, [], ()=>{});
   cx('rousing', /^until end of turn, you don't lose this mana as steps and phases end$/i, [], ()=>{});
   cx('rousing2', /^exile ~ with three time counters on it$/i, [], ()=>{});
-  cx('royal', /^create a royal role token attached to that creature$/i, [], (z)=>{ const C = z.LC; if(C){ C.cnt['+1/+1'] = (C.cnt['+1/+1']||0)+1; C.tmp.kw.push('ward'); inv(z.st); z.D('Rol Real: +1/+1 y custodia'); } }, {last:true});
   cx('rydia', /^return target saga card with mana value x from your graveyard to the battlefield with a finality counter on it$/i, [], (z)=>[{op:'pick', zone:'gy', who:'you', q:'saga', n:1, mvMax:z.X, dest:'bf', desc:'Devuelve una Saga'}]);
   cx('smuggler', /^you may put up to two creature (?:and\/or|or) land cards from among the milled cards into your hand$/i, [], (z)=>[{op:'pick', zone:'gy', who:'you', q:'creature or land', n:2, up:true, only:z.lastMilled ? z.lastMilled() : [], dest:'hand', desc:'Coge hasta dos de las molidas'}]);
   cx('dummy', /^you may put a land card milled this way into your hand$/i, [], (z)=>[{op:'pick', zone:'gy', who:'you', q:'land', n:1, up:true, only:z.lastMilled ? z.lastMilled() : [], dest:'hand', desc:'Coge la tierra molida'}]);
@@ -2511,6 +2510,12 @@ const E = (() => {
   cx('jenson', /^if that spell was all colors, create a 4\/4 white angel creature token with flying and vigilance$/i, [], (z)=>{ const e = z.ctx.ev && z.st.C[z.ctx.ev.c]; if(e && (face(z.st,e).colors||[]).length>=5) makeTokens(z.st,z.s,TK('Angel','Angel',4,4,['W'],'Flying, vigilance'),1,false); });
   cx('addRorG', /^add \{([wubrg])\} or \{([wubrg])\}$/i, [], (z)=>{ z.st.pend.push({id:pid(z.st),k:'asktype',s:z.s,opts:[z.m[1].toUpperCase(),z.m[2].toUpperCase()],what:'mana',desc:'¿Qué maná añades?'}); });
   cx('nocounterthisturn', /^creature spells you cast this turn can't be countered$/i, [], (z)=>{ z.st.P[z.s].noCounterT = z.st.turn; z.D('Tus hechizos de criatura no pueden ser contrarrestados este turno'); });
+  /* ---- lote 46: arreglos de la comprobación automática ---- */
+  cx('cntonit', /^put (a|one|two|three) \+1\/\+1 counters? on it$/i, [], (z)=>{ const toks = (z.st._lastToksR===(z.st._resN||0)) ? (z.st._lastToks||[]).filter(id=>z.st.C[id] && z.st.C[id].zone==='bf') : []; const C = toks.length && !(z.C[0]) ? z.st.C[toks[toks.length-1]] : (z.LC && z.LC.zone==='bf' ? z.LC : null); if(C) addCnt(z.st,C,nOf(z.m[1])); }, {last:true});
+  cx('cntupto2', /^put a \+1\/\+1 counter on each of up to (one|two|three) target creatures$/i, [], (z)=>{ const all = crs(z.st,null); if(!all.length) return; z.st.pend.push({id:pid(z.st),k:'pick',s:z.s,owner:z.s,zone:'bf',only:all,q:'',n:nOf(z.m[1]),up:true,dest:'keep',desc:`Elige hasta ${nOf(z.m[1])} criaturas para el contador +1/+1`,rest:[{op:'cx', id:'cntpicked', tis:[], m:['']}]}); });
+  CXR.cntpicked = (z)=>{ for(const id of (z.ctx.picked||[])){ const C = z.st.C[id]; if(C) addCnt(z.st,C,1); } };
+  const ROLES = { royal:'Enchanted creature gets +1/+1 and has ward {1}.', monster:'Enchanted creature gets +1/+1 and has trample.', sorcerer:'Enchanted creature gets +1/+1 and has "Whenever this creature attacks, scry 1."', cursed:'Enchanted creature has base power and toughness 1/1.', 'young hero':'Enchanted creature has "Whenever this creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it."', wicked:'Enchanted creature gets +1/+1.\nWhen this Aura is put into a graveyard from the battlefield, each opponent loses 1 life.', virtuous:'Enchanted creature gets +1/+1 for each enchantment you control.' };
+  cx('role', /^create an? (royal|monster|sorcerer|cursed|young hero|wicked|virtuous) role token attached to (that creature|it|target creature you control|target creature|up to one target creature you control)$/i, (m)=>/target/i.test(m[2]) ? [{k:'perm', q:'creature', ctl:/you control/i.test(m[2])?'you':undefined, up:/up to/i.test(m[2])}] : [], (z)=>{ const C = /target/i.test(z.m[2]) ? z.C[0] : (z.LC || z.C[0]); if(!C || C.zone!=='bf') return; const k = z.m[1].toLowerCase(); for(const id of z.st.bf){ const o = z.st.C[id]; if(o.att===C.id && o.tok && /Role/.test(face(z.st,o).type||'') && o.ctl===z.s){ move(z.st,id,'gy'); } } const nmR = k.replace(/\b\w/g,x=>x.toUpperCase())+' Role'; const ids = mkTok(z.st,z.s,{name:nmR, type:'Token Enchantment — Aura Role', text:'Enchant creature\n'+ROLES[k]},1,false); for(const id of ids) z.st.C[id].att = C.id; inv(z.st); z.D(`${face(z.st,C).name} recibe el Rol ${nmR}`); }, {last:true});
 
   function runPlan(st,s,pl,tg,ctx){ if(!st._rpD) st._hl = []; st._rpD = (st._rpD||0)+1; try { return runPlan0(st,s,pl,tg,ctx); } finally { st._rpD--; } }
   function runPlan0(st,s,pl,tg,ctx){
@@ -3078,7 +3083,7 @@ const E = (() => {
     if(auto.draw){ draw(st,s,auto.draw); log(st,s,`${nm(st,s)} roba ${auto.draw} carta(s)`); }
     if(auto.gain){ st.P[s].life += auto.gain; log(st,s,`${nm(st,s)} gana ${auto.gain} vidas`); }
   }
-  function resolveTop(st){
+  function resolveTop(st){ st._resN = (st._resN||0)+1;
     const o = st.stack.pop(); inv(st);
     if(o.k==='spell'){
       const c = st.C[o.card]; const d = st.defs[c.d];
