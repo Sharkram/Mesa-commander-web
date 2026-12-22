@@ -4226,7 +4226,7 @@ const Net = {
   send(a,force){
     if(this.seat==null){ toast('No estás sentado en esta mesa','err'); return false; }
     if(!this.myReady && !force){ toast('Conectando… espera un momento','err'); return false; }
-    a.id = rid(12); a.s = this.seat; a.v = ENGV; if(this.st && a.k!=='start') a.h = stSig(this.st); a.t = Math.max(Date.now(), this.maxT+1); this.maxT = a.t;
+    a.id = rid(12); a.s = this.seat; a._v = ENGV; if(this.st && a.k!=='start') a._h = stSig(this.st); a.t = Math.max(Date.now(), this.maxT+1); this.maxT = a.t;
     if(this.st && a.k!=='start' && a.k!=='chat' && a.as==null){ const v = E.victimOf(this.st,this.seat); if(v!=null && !Game.asSelf) a.as = v; }
     if(this.st && a.k!=='start'){ const r = E.tryApply(this.st,a); if(!r.ok){ toast(r.msg,'err'); return false; } }
     this.myActs.push(a);
@@ -4253,7 +4253,7 @@ const Net = {
     for(const a of this.myActs) all.set(a.id,a);
     for(const id in this.prov){ if(all.has(id)) delete this.prov[id]; else all.set(id,this.prov[id]); }
     const list = [...all.values()].sort((x,y)=>x.t-y.t || x.s-y.s || (x.id<y.id?-1:1));
-    { const last = {}; for(const a of list) if(a.k!=='chat' && a.k!=='start') last[a.s] = a; const diff = Object.keys(last).filter(s=>+s!==this.seat && last[s].v!==ENGV && last[s].t>LOADT);
+    { const last = {}; for(const a of list) if(a.k!=='chat' && a.k!=='start') last[a.s] = a; const diff = Object.keys(last).filter(s=>+s!==this.seat && last[s]._v!==ENGV && last[s].t>LOADT);
       const was = this.verDiff; this.verDiff = diff.length ? diff.map(s=>(this.lobby && this.lobby.seats && this.lobby.seats[s] && this.lobby.seats[s].name) || ('Jugador '+(+s+1))) : null;
       if(this.verDiff && !was) toast(`${this.verDiff.join(', ')} tiene otra versión de la app: recargad todos la página (Ctrl+F5) para que la partida coincida`,'err'); }
     for(const a of list) if(a.t>this.maxT) this.maxT = a.t;
@@ -4269,7 +4269,7 @@ const Net = {
     }
     const before = this.applied.length;
     for(let i=this.applied.length;i<list.length;i++){ const a = list[i]; if(a.k==='start' && a!==start){ this.applied.push(a.id); continue; }
-      if(a.h && a.s!==this.seat && a.v===ENGV && i>0 && a.t - list[i-1].t > 4000 && stSig(this.st)!==a.h){ if(!this.desync) toast('La partida se ha desincronizado con '+((this.lobby&&this.lobby.seats&&this.lobby.seats[a.s]&&this.lobby.seats[a.s].name)||'otro jugador')+'. Recargad todos la página.','err'); this.desync = {seat:a.s, mine:stSig(this.st), theirs:a.h}; }
+      if(a._h && a.s!==this.seat && a._v===ENGV && i>0 && a.t - list[i-1].t > 4000 && stSig(this.st)!==a._h){ if(!this.desync) toast('La partida se ha desincronizado con '+((this.lobby&&this.lobby.seats&&this.lobby.seats[a.s]&&this.lobby.seats[a.s].name)||'otro jugador')+'. Recargad todos la página.','err'); this.desync = {seat:a.s, mine:stSig(this.st), theirs:a._h}; }
       E.apply(this.st,a); this.applied.push(a.id); }
     if(this.applied.length!==before || !inc) Game.onState();
   }
