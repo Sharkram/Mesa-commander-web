@@ -801,6 +801,7 @@ const E = (() => {
       if((m = L.match(/^(Creatures|Artifacts|Lands|Permanents) your opponents control enter tapped\.?$/i)) && P.ctl!==s && isT(f, m[1].toLowerCase().replace(/s$/,'')) && m[1]!=='Permanents' || (m && m[1]==='Permanents' && P.ctl!==s)) c.tap = true;
       if((m = L.match(/^(Lands|Creatures) you control enter untapped\.?$/i)) && P.ctl===s && isT(f, m[1].toLowerCase().replace(/s$/,''))) c.tap = !!o.tapped;
       if((m = L.match(/^Each other (non-?\w+ )?creature you control enters with an additional \+1\/\+1 counter on it\.?$/i)) && P.ctl===s && isT(f,'creature') && (!m[1] || qual(st,c,m[1].trim().replace(/-/,'')))){ c.cnt['+1/+1'] = (c.cnt['+1/+1']||0)+1; }
+      else if((m = L.match(/^Each other ([\w-]+(?: [\w-]+)?) you control enters with an additional \+1\/\+1 counter on it(?: for each (\w+) you already control)?\.?$/i)) && P.ctl===s && qual(st,c,m[1].toLowerCase().replace(/s$/,''))){ const n = m[2] ? st.bf.filter(x=>x!==c.id && st.C[x].ctl===s && !st.C[x].fd && qual(st,st.C[x],m[2].toLowerCase().replace(/s$/,''))).length : 1; if(n){ const k = cntMod(st,c,'+1/+1',n); c.cnt['+1/+1'] = (c.cnt['+1/+1']||0)+k; log(st,s,`${face(st,c).name} entra con ${k} contador(es) +1/+1 extra (${face(st,P).name})`); } }
     } }
     inv(st);
   }
